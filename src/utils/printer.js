@@ -179,6 +179,21 @@ async function buildQrCanvas(payload, size) {
   return c;
 }
 
+let cachedReceiptLogo = null;
+async function loadReceiptLogo() {
+  if (cachedReceiptLogo) return cachedReceiptLogo;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      cachedReceiptLogo = img;
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = './icons/logo-7teen-receipt.png';
+  });
+}
+
 /**
  * Renders a crisp monochrome receipt PNG (base64) sized to exact thermal printer dots:
  * 576px for 80mm paper or 384px for 58mm paper.
@@ -246,10 +261,19 @@ export async function renderReceiptCanvasPng({ order, mode = 'customer', setting
     });
   };
 
+  const addBrandLogo = async () => {
+    const logoImg = await loadReceiptLogo();
+    if (!logoImg) return;
+    const logoSz = Number(paperWidth) === 58 ? 128 : 168;
+    cmds.push({ type: 'image', img: logoImg, x: Math.round((W - logoSz) / 2), y, w: logoSz, h: logoSz });
+    y += logoSz + Math.round(10 * scale);
+  };
+
   const rate = Number(settings.exchangeRate) || 4100;
 
   if (mode === 'test') {
-    addCentered(settings.storeName || '7TeenPOS', 30, true);
+    await addBrandLogo();
+    addCentered(settings.storeName || '7Teen Café', 30, true);
     addCentered('THERMAL PRINTER TEST', 24, true);
     addDivider(true);
     addRow('Paper Width', `${paperWidth}mm (${W} dots)`, 22, false);
@@ -279,11 +303,12 @@ export async function renderReceiptCanvasPng({ order, mode = 'customer', setting
       addSpace(6);
     }
     addDivider();
-    addCentered(settings.storeName || '7TeenPOS', 20, false);
+    addCentered(settings.storeName || '7Teen Café', 20, false);
     addSpace(16);
   } else {
     // Customer Receipt
-    addCentered(settings.storeName || '7TeenPOS', 30, true);
+    await addBrandLogo();
+    addCentered(settings.storeName || '7Teen Café', 30, true);
     if (settings.storeAddress) addCentered(settings.storeAddress, 20, false);
     if (settings.storePhone) addCentered(`Tel: ${settings.storePhone}`, 20, false);
     addDivider();

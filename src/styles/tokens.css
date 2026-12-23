@@ -1,57 +1,60 @@
-/* 7TeenPOS Design Tokens — Warm Hospitality Precision */
+/* 7Teen Café POS Design Tokens — Clean Light Cream & Cobalt Blue */
 :root {
-  /* Surfaces */
-  --bg-canvas: #f4f3ef;
-  --bg-surface: #ffffff;
-  --bg-subtle: #faf9f6;
-  --bg-muted: #eceae3;
-  --bg-sidebar: #141a1d;
-  --bg-sidebar-hover: #1e262b;
-  --bg-sidebar-active: #0f766e;
+  /* Surfaces (Exact 7Teen Café Logo Cream + Pure Crisp White) */
+  --bg-canvas: #F8F3E7;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #FBF8F1;
+  --bg-muted: #EFE8D8;
+  --bg-sidebar: #FFFFFF;
+  --bg-sidebar-hover: #EAF3FB;
+  --bg-sidebar-active: #1371B8;
 
   /* Ink */
-  --text-primary: #151b1e;
-  --text-secondary: #535e66;
-  --text-muted: #7b868f;
-  --text-inverse: #ffffff;
-  --text-sidebar: #c7d0d6;
+  --text-primary: #102438;
+  --text-secondary: #485F75;
+  --text-muted: #768B9E;
+  --text-inverse: #FFFFFF;
+  --text-sidebar: #485F75;
 
   /* Borders */
-  --border-subtle: #e5e2da;
-  --border-strong: #d4cfc4;
+  --border-subtle: #E6DFCE;
+  --border-strong: #D3C8B2;
+  --border-brand: #B5CBE5;
 
-  /* Brand & Status Accents */
-  --primary: #0f766e;
-  --primary-hover: #0d625c;
-  --primary-soft: #e6f4f2;
-  --primary-text: #0b5a54;
+  /* Brand & Status Accents (Exact 7Teen Café Logo Cobalt Blue) */
+  --primary: #1371B8;
+  --primary-hover: #0C5E9C;
+  --primary-soft: #EAF3FB;
+  --primary-ring: #B5CBE5;
+  --primary-text: #0C558E;
+  --brand-cream: #F8F3E7;
 
-  --accent-khqr: #c81e2b;
-  --accent-khqr-soft: #fdecee;
-  --accent-aba: #005b7f;
-  --accent-aba-soft: #e6f2f7;
+  --accent-khqr: #C81E2B;
+  --accent-khqr-soft: #FDECEE;
+  --accent-aba: #005B7F;
+  --accent-aba-soft: #E6F2F7;
 
-  --success: #15803d;
-  --success-soft: #e8f6ec;
-  --warning: #b45309;
-  --warning-soft: #fef3dc;
-  --danger: #be123c;
-  --danger-soft: #fce8ee;
-  --info: #1d4ed8;
-  --info-soft: #e8f0fe;
+  --success: #15803D;
+  --success-soft: #E8F6EC;
+  --warning: #B45309;
+  --warning-soft: #FEF3DC;
+  --danger: #BE123C;
+  --danger-soft: #FCE8EE;
+  --info: #1371B8;
+  --info-soft: #EAF3FB;
 
   /* Shadows */
-  --shadow-xs: 0 1px 2px rgba(21, 27, 30, 0.05);
-  --shadow-sm: 0 2px 6px rgba(21, 27, 30, 0.06), 0 1px 2px rgba(21, 27, 30, 0.04);
-  --shadow-md: 0 8px 24px rgba(21, 27, 30, 0.09), 0 2px 6px rgba(21, 27, 30, 0.05);
-  --shadow-lg: 0 18px 48px rgba(21, 27, 30, 0.16);
+  --shadow-xs: 0 1px 2px rgba(16, 36, 56, 0.05);
+  --shadow-sm: 0 3px 10px rgba(16, 36, 56, 0.06), 0 1px 2px rgba(16, 36, 56, 0.04);
+  --shadow-md: 0 10px 26px rgba(16, 36, 56, 0.09), 0 2px 6px rgba(16, 36, 56, 0.05);
+  --shadow-lg: 0 20px 50px rgba(16, 36, 56, 0.16);
 
   /* Radii */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-xs: 7px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
   --radius-pill: 999px;
 
   /* Typography */
@@ -60,9 +63,9 @@
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
   /* Layout dimensions */
-  --sidebar-width: 78px;
+  --sidebar-width: 82px;
   --topbar-height: 58px;
-  --cart-width: 372px;
+  --cart-width: 386px;
 }
 
 *,

@@ -20,7 +20,7 @@
   box-shadow: var(--shadow-sm);
 }
 .table-card.status-available { border-color: #cde8d5; background: #fbfefc; }
-.table-card.status-occupied { border-color: #b7deda; background: #f5fbfa; }
+.table-card.status-occupied { border-color: var(--primary-ring); background: #f4f9fe; }
 .table-card.status-billing { border-color: #f3d29b; background: #fffcf4; }
 .table-card.status-reserved { border-color: #c8d9f8; background: #f8faff; }
 
@@ -78,14 +78,14 @@
   border: 1px solid var(--border-subtle);
 }
 
-/* Customer QR Self-Order Mobile Simulator */
+/* Customer QR Self-Order Mobile Experience — 7Teen Café Branded */
 .qr-customer-shell {
   min-height: 100vh;
-  background: #eae8e1;
+  background: linear-gradient(180deg, #EAF3FB 0%, #F8F3E7 50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px;
+  padding: 14px;
 }
 .qr-customer-topbar {
   width: 100%;
@@ -102,20 +102,34 @@
   background: var(--bg-canvas);
   border-radius: 26px;
   box-shadow: var(--shadow-lg);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--primary-ring);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   min-height: 78vh;
-  max-height: 86vh;
+  max-height: 88vh;
 }
 .qr-phone-header {
-  background: var(--bg-sidebar);
+  background: linear-gradient(135deg, #1371B8 0%, #0C5E9C 100%);
   color: #fff;
   padding: 16px 18px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
+}
+.qr-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.qr-brand-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2.5px solid #F8F3E7;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  object-fit: cover;
+  flex-shrink: 0;
 }
 .qr-phone-header h1 {
   color: #fff;
@@ -336,7 +350,7 @@
 }
 .staff-card.active {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.08);
+  box-shadow: 0 0 0 3px rgba(19, 113, 184, 0.14);
 }
 .staff-card-avatar {
   width: 44px;
@@ -370,6 +384,17 @@
   padding: 18px 14px;
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-sm);
+}
+.receipt-logo-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.receipt-logo {
+  width: 82px;
+  height: 82px;
+  object-fit: contain;
+  display: block;
 }
 .receipt-center {
   text-align: center;

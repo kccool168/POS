@@ -1,7 +1,7 @@
 // Clean, zero-dependency responsive SVG chart builders
 import { escapeHtml, formatUsd } from '../utils/format.js';
 
-export function renderBarChart(data, { height = 210, color = '#0f766e', valueFmt = formatUsd } = {}) {
+export function renderBarChart(data, { height = 210, color = '#1371B8', valueFmt = formatUsd } = {}) {
   const maxVal = Math.max(1, ...data.map((d) => d.value));
   const w = 560;
   const padL = 44;
@@ -113,7 +113,7 @@ export function renderHorizontalBars(items) {
               <span class="num muted">${item.qty} sold · <strong>${formatUsd(item.value)}</strong></span>
             </div>
             <div style="height:8px;background:#eceae3;border-radius:99px;overflow:hidden">
-              <div style="height:100%;width:${Math.max(4, Math.round((item.value / max) * 100))}%;background:#0f766e;border-radius:99px"></div>
+              <div style="height:100%;width:${Math.max(4, Math.round((item.value / max) * 100))}%;background:#1371B8;border-radius:99px"></div>
             </div>
           </div>
         `

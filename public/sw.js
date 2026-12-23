@@ -1,9 +1,11 @@
 // Offline-capable Service Worker for 7TeenPOS PC Web App (PWA)
-const CACHE_NAME = '7teenpos-cache-v1';
+const CACHE_NAME = '7teenpos-cache-v2.5';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './icons/logo-7teen.png',
+  './icons/logo-7teen-receipt.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './images/iced_latte.jpg',

@@ -65,7 +65,9 @@ function renderApp() {
   appEl.innerHTML = `
     <div class="app-shell">
       <nav class="nav-rail" aria-label="Main navigation">
-        <button type="button" class="brand-mark" id="brand-home-btn" title="${escapeHtml(state.settings.storeName)}">7T</button>
+        <button type="button" class="brand-mark" id="brand-home-btn" title="${escapeHtml(state.settings.storeName)}">
+          <img src="./icons/logo-7teen.png" alt="7Teen Café" />
+        </button>
         <div class="nav-items">
           ${NAV_ITEMS.map((item) => {
             const allowed = perms.tabs.includes(item.id);
@@ -79,7 +81,7 @@ function renderApp() {
             return `
               <button type="button" class="nav-btn ${active ? 'active' : ''} ${allowed ? '' : 'locked'}" data-nav="${item.id}" title="${t('nav_' + item.id)}">
                 ${badge}
-                ${icon(item.icon, 20)}
+                ${icon(item.icon, 21)}
                 <span>${t('nav_' + item.id)}</span>
               </button>
             `;
@@ -95,9 +97,10 @@ function renderApp() {
       <div class="main-column">
         <header class="topbar">
           <div class="topbar-left">
+            <img src="./icons/logo-7teen.png" alt="7Teen Café" class="topbar-logo" />
             <div class="topbar-title-group">
               <span class="topbar-title">${escapeHtml(state.settings.storeName)}</span>
-              <span class="topbar-subtitle">${t('nav_' + ui.route)} · ${t('tagline')}</span>
+              <span class="topbar-route-pill">${t('nav_' + ui.route)}</span>
             </div>
           </div>
 

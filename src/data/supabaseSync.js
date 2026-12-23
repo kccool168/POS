@@ -65,7 +65,8 @@ export function loadCloudConfig() {
   // Priority: QR link param (for customer phones) -> saved runtime config -> build-time .env
   const url = (qrParam?.url || saved.url || envUrl || '').replace(/\/+$/, '');
   const anonKey = qrParam?.anonKey || saved.anonKey || envKey || '';
-  const publicMenuUrl = (saved.publicMenuUrl || envPublicUrl || '').replace(/\/+$/, '');
+  const defaultLiveUrl = 'https://kccool168.github.io/POS';
+  const publicMenuUrl = (saved.publicMenuUrl || envPublicUrl || defaultLiveUrl).replace(/\/+$/, '');
   const enabled = Boolean(
     qrParam ? true : saved.enabled !== undefined ? saved.enabled : Boolean(envUrl && envKey)
   );

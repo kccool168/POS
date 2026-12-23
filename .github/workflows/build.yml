@@ -48,12 +48,13 @@ jobs:
         run: npx cap sync android
 
       - name: Decode Permanent Signing Keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/7teenpos-release.keystore"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/7teenpos-release.keystore" >> "$GITHUB_ENV"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/7teenpos-release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/7teenpos-release.keystore" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Signed Android APK
         working-directory: android

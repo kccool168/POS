@@ -1,4 +1,4 @@
-name: Build Web App & Android APK
+name: Build Web App, Android APK & Windows EXE
 
 on:
   push:
@@ -12,7 +12,8 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-android-and-web:
+    name: Build Web App & Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -29,8 +30,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
-      - name: Install dependencies
+      - name: Install dependencies (skip Linux Electron binary)
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci
 
       - name: Build PC Web Application (dist/)
@@ -67,10 +71,55 @@ jobs:
           name: 7TeenPOS-Android-APK
           path: release-files/*.apk
 
-      - name: Publish GitHub Release on version tag
+      - name: Upload Android & Web assets to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${GITHUB_REF_NAME}" release-files/* --clobber || \
           gh release create "${GITHUB_REF_NAME}" release-files/* --title "7TeenPOS ${GITHUB_REF_NAME}" --generate-notes
+
+  build-windows:
+    name: Build Windows Desktop (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Web Assets for Electron
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_PUBLIC_MENU_URL: https://kccool168.github.io/POS
+        run: npm run build:web
+
+      - name: Package Windows Installer & Portable (.exe)
+        run: npx electron-builder --win nsis portable --publish never
+
+      - name: List built Windows executables
+        shell: pwsh
+        run: Get-ChildItem -Path dist-electron -Filter *.exe
+
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7TeenPOS-Windows-EXE
+          path: dist-electron/*.exe
+
+      - name: Upload Windows EXE to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem -Path dist-electron -Filter *.exe | ForEach-Object { $_.FullName }
+          gh release upload "$env:GITHUB_REF_NAME" $files --clobber

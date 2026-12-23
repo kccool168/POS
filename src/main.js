@@ -227,7 +227,8 @@ store.initCloudSync();
 if (
   'serviceWorker' in navigator &&
   import.meta.env.PROD &&
-  !window.Capacitor?.isNativePlatform?.()
+  !window.Capacitor?.isNativePlatform?.() &&
+  !window.desktopPos?.isElectron
 ) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

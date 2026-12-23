@@ -1,9 +1,9 @@
-// In-App Software Updater for 7TeenPOS (GitHub Releases + Native Android Installer + PWA Refresh)
+// In-App Software Updater for 7TeenPOS (GitHub Releases + Native Android APK + Windows .exe + PWA Refresh)
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 const AppUpdater = registerPlugin('AppUpdater');
 
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.4.0';
 export const GITHUB_REPO = 'kccool168/POS';
 const RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
@@ -15,13 +15,14 @@ function isNativeAndroid() {
   }
 }
 
+function isDesktopElectron() {
+  return Boolean(typeof window !== 'undefined' && window.desktopPos?.isElectron);
+}
+
 export function normalizeVersion(v) {
   return String(v || '0.0.0').trim().replace(/^v/i, '').split('-')[0];
 }
 
-/**
- * Returns > 0 if a > b, < 0 if a < b, 0 if equal.
- */
 export function compareVersions(a, b) {
   const pa = normalizeVersion(a).split('.').map((n) => parseInt(n, 10) || 0);
   const pb = normalizeVersion(b).split('.').map((n) => parseInt(n, 10) || 0);
@@ -36,12 +37,20 @@ export function compareVersions(a, b) {
 }
 
 export async function getCurrentVersion() {
+  if (isDesktopElectron()) {
+    try {
+      const v = await window.desktopPos.getVersion();
+      if (v) return normalizeVersion(v);
+    } catch {
+      // Fallback
+    }
+  }
   if (isNativeAndroid()) {
     try {
       const res = await AppUpdater.getInstalledVersion();
       if (res?.versionName) return normalizeVersion(res.versionName);
     } catch {
-      // Fallback to JS bundle version
+      // Fallback
     }
   }
   return normalizeVersion(APP_VERSION);
@@ -63,8 +72,13 @@ export async function checkForUpdates() {
     }
     const data = await res.json();
     const latestVersion = normalizeVersion(data.tag_name || data.name || '');
-    const apkAsset = (data.assets || []).find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    const apkAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+    const exeAsset =
+      assets.find((a) => /setup.*\.exe$/i.test(String(a.name || ''))) ||
+      assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
     const hasUpdate = latestVersion ? compareVersions(latestVersion, currentVersion) > 0 : false;
+    const platform = isDesktopElectron() ? 'windows' : isNativeAndroid() ? 'android' : 'web';
 
     return {
       ok: true,
@@ -78,7 +92,10 @@ export async function checkForUpdates() {
       apkUrl: apkAsset?.browser_download_url || '',
       apkName: apkAsset?.name || `7TeenPOS-v${latestVersion}.apk`,
       apkSize: apkAsset?.size || 0,
-      platform: isNativeAndroid() ? 'android' : 'web',
+      exeUrl: exeAsset?.browser_download_url || '',
+      exeName: exeAsset?.name || `7TeenPOS-Setup-v${latestVersion}.exe`,
+      exeSize: exeAsset?.size || 0,
+      platform,
     };
   } catch (err) {
     return {
@@ -90,6 +107,16 @@ export async function checkForUpdates() {
 }
 
 export async function applyUpdate(releaseInfo, onProgress = null) {
+  // Windows Desktop (.exe): launch direct .exe installer download in browser
+  if (isDesktopElectron()) {
+    const targetUrl = releaseInfo?.exeUrl || releaseInfo?.releaseUrl;
+    if (!targetUrl) {
+      return { ok: false, error: 'No Windows installer found on the latest release.' };
+    }
+    await window.desktopPos.openExternal(targetUrl);
+    return { ok: true, mode: 'windows' };
+  }
+
   // PC / Mobile Web Browser (PWA): clear service worker caches & reload latest deployed site
   if (!isNativeAndroid()) {
     try {

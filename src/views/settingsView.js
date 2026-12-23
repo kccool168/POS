@@ -6,9 +6,11 @@ import { icon } from '../utils/icons.js';
 import { showToast } from '../components/modals.js';
 import { cloudSync, loadCloudConfig, saveCloudConfig, schemaSql } from '../data/supabaseSync.js';
 import {
+  isDesktopElectron,
   isNativeAndroid,
   kickCashDrawer,
   listConnectedUsbPrinters,
+  listDesktopPrinters,
   listPairedBluetoothPrinters,
   loadPrinterConfig,
   printViaConfiguredPrinter,
@@ -18,6 +20,7 @@ import { APP_VERSION, applyUpdate, checkForUpdates } from '../utils/updater.js';
 
 let cachedBtDevices = [];
 let cachedUsbDevices = [];
+let cachedWinPrinters = [];
 let updateState = {
   checking: false,
   downloading: false,
@@ -36,6 +39,7 @@ export function renderSettingsView(container) {
   const isConnecting = cloudState.status === 'connecting';
   const pCfg = loadPrinterConfig();
   const nativeAndroid = isNativeAndroid();
+  const desktopWin = isDesktopElectron();
 
   const statusBadge =
     cloudState.status === 'connected'
@@ -47,7 +51,9 @@ export function renderSettingsView(container) {
       : `<span class="badge badge-neutral"><span class="badge-dot"></span> ${t('cloudLocal')}</span>`;
 
   const printerBadge =
-    pCfg.mode === 'usb'
+    pCfg.mode === 'desktop-silent'
+      ? `<span class="badge badge-success">Windows Silent · ${pCfg.paperWidth}mm</span>`
+      : pCfg.mode === 'usb'
       ? `<span class="badge badge-success">USB-C / OTG · ${pCfg.paperWidth}mm</span>`
       : pCfg.mode === 'bluetooth'
       ? `<span class="badge badge-primary">Bluetooth · ${pCfg.paperWidth}mm</span>`
@@ -94,10 +100,12 @@ export function renderSettingsView(container) {
                          ? `Downloading ${updateState.progress}%...`
                          : nativeAndroid
                          ? `${t('installUpdate')} (v${escapeHtml(updateState.result.latestVersion)})`
+                         : desktopWin
+                         ? `Download Windows Installer (v${escapeHtml(updateState.result.latestVersion)})`
                          : t('refreshWebApp')
                      }
                    </button>`
-                : !nativeAndroid
+                : !nativeAndroid && !desktopWin
                 ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-pwa">${t('refreshWebApp')}</button>`
                 : ''
             }
@@ -130,7 +138,7 @@ export function renderSettingsView(container) {
           updateState.result?.ok && updateState.result.hasUpdate && updateState.result.releaseNotes
             ? `<details style="margin-top:10px;border-top:1px solid var(--border-subtle);padding-top:8px">
                  <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--primary-text)">
-                   What's new in v${escapeHtml(updateState.result.latestVersion)} ${updateState.result.apkSize ? `(${(updateState.result.apkSize / 1048576).toFixed(1)} MB)` : ''}
+                   What's new in v${escapeHtml(updateState.result.latestVersion)}
                  </summary>
                  <pre style="white-space:pre-wrap;font-family:var(--font-body);font-size:12px;color:var(--text-secondary);background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:8px;padding:10px;margin:8px 0 0;max-height:160px;overflow:auto">${escapeHtml(updateState.result.releaseNotes)}</pre>
                </details>`
@@ -138,7 +146,7 @@ export function renderSettingsView(container) {
         }
       </div>
 
-      <!-- Native Thermal Printer Setup Card (Option B: USB-C + Bluetooth + LAN) -->
+      <!-- Native Thermal Printer Setup Card (Windows Silent + Android USB-C / Bluetooth / LAN) -->
       <div class="card card-pad" style="margin-bottom:16px">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px">
           <div>
@@ -151,7 +159,7 @@ export function renderSettingsView(container) {
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-test-print">${icon('printer', 14)} ${t('testPrint')}</button>
             ${
-              pCfg.mode !== 'browser'
+              nativeAndroid && pCfg.mode !== 'browser' && pCfg.mode !== 'desktop-silent'
                 ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-kick-drawer">${icon('cash', 14)} ${t('openDrawer')}</button>`
                 : ''
             }
@@ -162,10 +170,11 @@ export function renderSettingsView(container) {
           <div class="field">
             <label>${t('printerMode')}</label>
             <select id="prt-mode" class="select">
+              <option value="desktop-silent" ${pCfg.mode === 'desktop-silent' ? 'selected' : ''}>Windows Silent Print (Desktop .exe — Instant USB, No Popup)</option>
               <option value="usb" ${pCfg.mode === 'usb' ? 'selected' : ''}>USB-C / OTG Direct Cable (Android / Huawei MatePad)</option>
               <option value="bluetooth" ${pCfg.mode === 'bluetooth' ? 'selected' : ''}>Bluetooth ESC/POS (Android / Huawei MatePad)</option>
               <option value="tcp" ${pCfg.mode === 'tcp' ? 'selected' : ''}>LAN / Wi-Fi ESC/POS (IP:9100 — Android / MatePad)</option>
-              <option value="browser" ${pCfg.mode === 'browser' ? 'selected' : ''}>PC / Browser Print (USB / Driver)</option>
+              <option value="browser" ${pCfg.mode === 'browser' ? 'selected' : ''}>Web Browser Print Dialog (Chrome / Edge)</option>
             </select>
           </div>
           <div class="field">
@@ -178,15 +187,40 @@ export function renderSettingsView(container) {
         </div>
 
         ${
-          !nativeAndroid && pCfg.mode !== 'browser'
+          !desktopWin && pCfg.mode === 'desktop-silent'
             ? `<div style="background:var(--warning-soft);color:var(--warning);padding:9px 12px;border-radius:var(--radius-sm);font-size:12px;font-weight:600;margin-bottom:12px">
-                 You are currently viewing on a Web Browser. Direct USB-C / Bluetooth / LAN socket printing activates inside the <strong>7TeenPOS Android / Huawei MatePad APK</strong>; PC browsers use standard USB/Driver print.
+                 Silent zero-popup Windows printing activates inside the <strong>7TeenPOS Windows Desktop (.exe)</strong> app.
+               </div>`
+            : !nativeAndroid && (pCfg.mode === 'usb' || pCfg.mode === 'bluetooth' || pCfg.mode === 'tcp')
+            ? `<div style="background:var(--warning-soft);color:var(--warning);padding:9px 12px;border-radius:var(--radius-sm);font-size:12px;font-weight:600;margin-bottom:12px">
+                 Direct Android USB-C / Bluetooth / LAN socket printing activates inside the <strong>7TeenPOS Android / Huawei MatePad APK</strong>.
                </div>`
             : ''
         }
 
         ${
-          pCfg.mode === 'usb'
+          pCfg.mode === 'desktop-silent'
+            ? `
+              <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:12px;margin-bottom:12px">
+                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+                  <span class="text-sm fw-700">Windows Thermal Printer (Silent — Zero Dialog)</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-scan-win">${icon('refresh', 13)} Scan Windows Printers</button>
+                </div>
+                <div class="field">
+                  <label>Installed Printer</label>
+                  <select id="prt-win-select" class="select">
+                    <option value="">${pCfg.desktopPrinterName ? escapeHtml(pCfg.desktopPrinterName) : 'Use Windows Default Printer'}</option>
+                    ${cachedWinPrinters
+                      .map(
+                        (d) => `<option value="${escapeHtml(d.name)}" ${d.name === pCfg.desktopPrinterName ? 'selected' : ''}>${d.isDefault ? '★ ' : ''}${escapeHtml(d.displayName || d.name)}</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+                <div class="text-xs muted" style="margin-top:6px">Plug your Taobao/Xprinter USB cable into your Windows PC, install its driver once, pick it above, and tap <strong>Test Print</strong>.</div>
+              </div>
+            `
+            : pCfg.mode === 'usb'
             ? `
               <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:12px;margin-bottom:12px">
                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
@@ -510,6 +544,8 @@ export function renderSettingsView(container) {
   const persistPrinterFromDom = () => {
     const mode = document.getElementById('prt-mode')?.value || pCfg.mode;
     const paperWidth = Number(document.getElementById('prt-width')?.value) || 80;
+    const winSel = document.getElementById('prt-win-select');
+    const desktopPrinterName = winSel ? winSel.value : (pCfg.desktopPrinterName || '');
     const usbSel = document.getElementById('prt-usb-select');
     const usbDeviceName = usbSel ? usbSel.value : (pCfg.usbDeviceName || '');
     const usbName = usbSel?.selectedOptions?.[0]?.dataset?.usbName || pCfg.usbName || '';
@@ -523,6 +559,7 @@ export function renderSettingsView(container) {
     return savePrinterConfig({
       mode,
       paperWidth,
+      desktopPrinterName,
       usbDeviceName,
       usbName,
       btAddress,
@@ -546,6 +583,25 @@ export function renderSettingsView(container) {
 
   container.querySelector('#prt-width')?.addEventListener('change', () => {
     persistPrinterFromDom();
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#prt-win-select')?.addEventListener('change', () => {
+    persistPrinterFromDom();
+  });
+
+  container.querySelector('#btn-scan-win')?.addEventListener('click', async () => {
+    const res = await listDesktopPrinters();
+    if (!res.ok) {
+      showToast(res.error || 'Windows printer scan unavailable', 'warning');
+      return;
+    }
+    cachedWinPrinters = res.devices;
+    if (cachedWinPrinters.length === 0) {
+      showToast('No Windows printers found. Install your printer driver in Windows Settings first.', 'warning');
+    } else {
+      showToast(`Found ${cachedWinPrinters.length} Windows printer(s)!`, 'success');
+    }
     renderSettingsView(container);
   });
 

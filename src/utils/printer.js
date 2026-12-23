@@ -15,10 +15,15 @@ export function isNativeAndroid() {
   }
 }
 
+export function isDesktopElectron() {
+  return Boolean(typeof window !== 'undefined' && window.desktopPos?.isElectron);
+}
+
 export function loadPrinterConfig() {
   const defaults = {
-    mode: isNativeAndroid() ? 'usb' : 'browser', // browser | usb | bluetooth | tcp
+    mode: isDesktopElectron() ? 'desktop-silent' : isNativeAndroid() ? 'usb' : 'browser', // desktop-silent | browser | usb | bluetooth | tcp
     paperWidth: 80, // 80 (576 dots) | 58 (384 dots)
+    desktopPrinterName: '',
     usbDeviceName: '',
     usbName: '',
     btName: '',
@@ -50,6 +55,22 @@ export function savePrinterConfig(partial) {
     // Ignore
   }
   return next;
+}
+
+export async function listDesktopPrinters() {
+  if (!isDesktopElectron()) {
+    return {
+      ok: false,
+      error: 'Windows silent printer list is available inside the 7TeenPOS Windows Desktop (.exe) app.',
+      devices: [],
+    };
+  }
+  try {
+    const devices = await window.desktopPos.listPrinters();
+    return { ok: true, devices: Array.isArray(devices) ? devices : [] };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Could not list Windows printers.', devices: [] };
+  }
 }
 
 export async function listConnectedUsbPrinters() {
@@ -410,6 +431,32 @@ export async function printViaConfiguredPrinter({
   htmlFallback = '',
 }) {
   const cfg = loadPrinterConfig();
+
+  // Windows Desktop (.exe) Silent Print Path — zero print dialog popup!
+  if (isDesktopElectron() && cfg.mode === 'desktop-silent') {
+    const imageBase64 =
+      mode === 'tableQr'
+        ? await renderTableQrCanvasPng({ table, url: tableUrl, storeName: settings.storeName, paperWidth: cfg.paperWidth })
+        : await renderReceiptCanvasPng({ order, mode, settings, lang, t, paperWidth: cfg.paperWidth });
+
+    const aspectRatio = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img.width > 0 ? img.height / img.width : 1.8);
+      img.onerror = () => resolve(1.8);
+      img.src = imageBase64;
+    });
+
+    const res = await window.desktopPos.printSilent({
+      deviceName: cfg.desktopPrinterName || '',
+      imageBase64,
+      paperWidthMm: Number(cfg.paperWidth) || 80,
+      aspectRatio,
+    });
+    if (!res?.ok) {
+      return { ok: false, error: res?.error || 'Windows silent print failed.' };
+    }
+    return { ok: true, transport: 'windows-silent' };
+  }
 
   // Browser print path (PC Chrome/Edge or explicit browser mode)
   if (cfg.mode === 'browser' || !isNativeAndroid()) {

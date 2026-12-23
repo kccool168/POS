@@ -198,3 +198,14 @@ window.addEventListener('hashchange', () => {
 handleHashRoute();
 store.subscribe(renderApp);
 renderApp();
+
+// Register offline Service Worker for PC/Mobile Web App (PWA) builds
+if (
+  'serviceWorker' in navigator &&
+  import.meta.env.PROD &&
+  !window.Capacitor?.isNativePlatform?.()
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}

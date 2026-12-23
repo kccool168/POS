@@ -1,6 +1,6 @@
 # 7TeenPOS — Multilingual F&B POS System
 
-All-in-one restaurant & café Point of Sale web application tailored for the Cambodian F&B market (USD / KHR dual-currency, KHQR / ABA Pay workflow, table QR self-ordering, and trilingual UI).
+All-in-one restaurant & café Point of Sale built for **PC Web Application (Desktop PWA)** and **Android Devices / POS Terminals (APK)** — tailored for the Cambodian F&B market (USD / KHR dual-currency, KHQR / ABA Pay workflow, table QR self-ordering, and trilingual UI).
 
 ## Features (V1)
 
@@ -15,15 +15,42 @@ All-in-one restaurant & café Point of Sale web application tailored for the Cam
 - **Trilingual Support** — Instant toggle across **English**, **Khmer (`ខ្មែរ`)**, and **Chinese (`中文`)**.
 - **Sales Analytics & History** — Dual-currency KPIs, 7-day revenue trend, payment mix chart, top-selling dishes, peak hours, order history (reprint/void), and CSV export.
 
-## Getting Started
+---
 
+## PC Web Application (Installable Desktop PWA)
+
+### Run Locally on PC
 ```bash
 npm install
 npm run dev
 ```
 
-Build for production:
-
+### Build & Preview Production Web App
 ```bash
-npm run build
+npm run build:web
+npm run preview
 ```
+- Deploy the generated `dist/` folder to any static host (Vercel, Netlify, Cloudflare Pages, Nginx, or GitHub Pages).
+- In **Chrome** or **Edge** on Windows/macOS/Linux, click the **Install 7TeenPOS** icon in the address bar to install it as a standalone offline-capable Desktop App.
+
+---
+
+## Android APK (Phones, Tablets & Android POS Terminals)
+
+Powered by [Capacitor](https://capacitorjs.com/) (`com.seventeenpos.app`).
+
+### Rebuild the APK Locally
+Requires **Node.js 20+**, **Java 21 (JDK)**, and the **Android SDK**:
+```bash
+npm install
+npm run build:apk
+```
+The compiled, debug-signed installable APK is written to:
+```
+android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Install on an Android Device
+1. Transfer `7TeenPOS-v1.0.0.apk` (or `app-debug.apk`) to your Android phone, tablet, or Android POS terminal.
+2. Tap the APK file and enable **Install unknown apps** if prompted.
+3. Launch **7TeenPOS** from your home screen.

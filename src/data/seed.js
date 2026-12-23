@@ -149,7 +149,7 @@ export function createSeedState() {
       categoryId: 'coffee',
       station: 'bar',
       price: 2.5,
-      image: '/images/iced_latte.jpg',
+      image: './images/iced_latte.jpg',
       name: { en: 'Iced Khmer Coffee Latte', km: 'កាហ្វេទឹកដោះគោទឹកកក', zh: '柬式冰炼乳拿铁' },
       modifierGroups: drinkMods,
       recipe: [
@@ -189,7 +189,7 @@ export function createSeedState() {
       categoryId: 'tea',
       station: 'bar',
       price: 3.25,
-      image: '/images/matcha_latte.jpg',
+      image: './images/matcha_latte.jpg',
       name: { en: 'Iced Matcha Latte', km: 'តែបៃតងម៉ាត់ឆាឡាតេ', zh: '冰宇治抹茶拿铁' },
       modifierGroups: drinkMods,
       recipe: [
@@ -225,7 +225,7 @@ export function createSeedState() {
       categoryId: 'mains',
       station: 'kitchen',
       price: 6.5,
-      image: '/images/fish_amok.jpg',
+      image: './images/fish_amok.jpg',
       name: { en: 'Fish Amok (Steamed)', km: 'អាម៉ុកត្រី', zh: '传统阿莫克蒸鱼' },
       modifierGroups: foodMods,
       recipe: [

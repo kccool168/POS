@@ -2,10 +2,14 @@ name: Build Web App & Android APK
 
 on:
   push:
-    branches: [main, feat/sorapos-v1]
+    branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -30,6 +34,10 @@ jobs:
         run: npm ci
 
       - name: Build PC Web Application (dist/)
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_PUBLIC_MENU_URL: https://kccool168.github.io/POS
         run: npm run build:web
 
       - name: Sync Capacitor Android assets
@@ -38,6 +46,13 @@ jobs:
       - name: Build Android APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare Release Files
+        run: |
+          mkdir -p release-files
+          TAG_NAME="${GITHUB_REF_NAME:-latest}"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-files/7TeenPOS-${TAG_NAME}.apk"
+          (cd dist && zip -r "../release-files/7TeenPOS-Web-${TAG_NAME}.zip" .)
 
       - name: Upload PC Web App Bundle
         uses: actions/upload-artifact@v4
@@ -49,4 +64,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: 7TeenPOS-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: release-files/*.apk
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" release-files/* --clobber || \
+          gh release create "${GITHUB_REF_NAME}" release-files/* --title "7TeenPOS ${GITHUB_REF_NAME}" --generate-notes

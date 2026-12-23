@@ -1,0 +1,180 @@
+/* 7TeenPOS Design Tokens — Warm Hospitality Precision */
+:root {
+  /* Surfaces */
+  --bg-canvas: #f4f3ef;
+  --bg-surface: #ffffff;
+  --bg-subtle: #faf9f6;
+  --bg-muted: #eceae3;
+  --bg-sidebar: #141a1d;
+  --bg-sidebar-hover: #1e262b;
+  --bg-sidebar-active: #0f766e;
+
+  /* Ink */
+  --text-primary: #151b1e;
+  --text-secondary: #535e66;
+  --text-muted: #7b868f;
+  --text-inverse: #ffffff;
+  --text-sidebar: #c7d0d6;
+
+  /* Borders */
+  --border-subtle: #e5e2da;
+  --border-strong: #d4cfc4;
+
+  /* Brand & Status Accents */
+  --primary: #0f766e;
+  --primary-hover: #0d625c;
+  --primary-soft: #e6f4f2;
+  --primary-text: #0b5a54;
+
+  --accent-khqr: #c81e2b;
+  --accent-khqr-soft: #fdecee;
+  --accent-aba: #005b7f;
+  --accent-aba-soft: #e6f2f7;
+
+  --success: #15803d;
+  --success-soft: #e8f6ec;
+  --warning: #b45309;
+  --warning-soft: #fef3dc;
+  --danger: #be123c;
+  --danger-soft: #fce8ee;
+  --info: #1d4ed8;
+  --info-soft: #e8f0fe;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(21, 27, 30, 0.05);
+  --shadow-sm: 0 2px 6px rgba(21, 27, 30, 0.06), 0 1px 2px rgba(21, 27, 30, 0.04);
+  --shadow-md: 0 8px 24px rgba(21, 27, 30, 0.09), 0 2px 6px rgba(21, 27, 30, 0.05);
+  --shadow-lg: 0 18px 48px rgba(21, 27, 30, 0.16);
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', 'Noto Sans Khmer', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', 'Noto Sans Khmer', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Layout dimensions */
+  --sidebar-width: 78px;
+  --topbar-height: 58px;
+  --cart-width: 372px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Khmer script legibility boost */
+html[lang='km'] body {
+  line-height: 1.62;
+  font-size: 14px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.print-only {
+  display: none;
+}
+
+/* Thin custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(91, 101, 109, 0.28);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(91, 101, 109, 0.48);
+}
+
+/* Utility classes */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.flex { display: flex; }
+.flex-col { display: flex; flex-direction: column; }
+.items-center { align-items: center; }
+.justify-between { justify-content: space-between; }
+.gap-1 { gap: 4px; }
+.gap-2 { gap: 8px; }
+.gap-3 { gap: 12px; }
+.gap-4 { gap: 16px; }
+.muted { color: var(--text-secondary); }
+.subtle { color: var(--text-muted); }
+.text-sm { font-size: 12.5px; }
+.text-xs { font-size: 11.5px; }
+.fw-600 { font-weight: 600; }
+.fw-700 { font-weight: 700; }
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

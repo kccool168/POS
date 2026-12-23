@@ -1,0 +1,12 @@
+{
+  "appId": "com.seventeenpos.app",
+  "appName": "7TeenPOS",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#141a1d",
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

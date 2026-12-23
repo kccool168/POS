@@ -3,6 +3,7 @@ import { store } from '../data/store.js';
 import { createTranslator } from '../data/i18n.js';
 import { escapeHtml, formatKhr, formatUsd, getLocalized } from '../utils/format.js';
 import { icon } from '../utils/icons.js';
+import { loadPrinterConfig } from '../utils/printer.js';
 import { openCheckoutModal, openModifierModal, openReceiptModal, showToast } from '../components/modals.js';
 
 export function renderPosView(container) {
@@ -313,7 +314,7 @@ export function renderPosView(container) {
     });
     store.clearCart();
     showToast(`${t('orderSentKitchen')} (#${order.orderNo})`, 'success');
-    openReceiptModal(order, 'kitchen');
+    openReceiptModal(order, 'kitchen', { autoPrint: Boolean(loadPrinterConfig().autoPrintKitchen) });
   });
 
   container.querySelector('#btn-checkout')?.addEventListener('click', () => {
@@ -332,7 +333,7 @@ export function renderPosView(container) {
         });
         store.clearCart();
         showToast(`${t('paymentSuccess')} (#${order.orderNo})`, 'success');
-        openReceiptModal(order, 'customer');
+        openReceiptModal(order, 'customer', { autoPrint: Boolean(loadPrinterConfig().autoPrintReceipt) });
       },
     });
   });

@@ -3,6 +3,7 @@ import { store } from '../data/store.js';
 import { createTranslator } from '../data/i18n.js';
 import { escapeHtml, formatElapsed, formatKhr, formatUsd } from '../utils/format.js';
 import { icon } from '../utils/icons.js';
+import { loadPrinterConfig } from '../utils/printer.js';
 import { openAddTableModal, openCheckoutModal, openReceiptModal, openTableQrModal, showToast } from '../components/modals.js';
 
 export function renderTablesView(container) {
@@ -151,7 +152,7 @@ export function renderTablesView(container) {
         onComplete(payment) {
           const paid = store.completeOrderPayment(ord.id, payment);
           showToast(`${t('paymentSuccess')} (#${ord.orderNo})`, 'success');
-          if (paid) openReceiptModal(paid, 'customer');
+          if (paid) openReceiptModal(paid, 'customer', { autoPrint: Boolean(loadPrinterConfig().autoPrintReceipt) });
         },
       });
     });

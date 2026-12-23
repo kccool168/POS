@@ -68,3 +68,14 @@ android/app/build/outputs/apk/debug/app-debug.apk
    - **Supabase Publishable / Anon Key**
    - **Public Web App URL** (your hosted web app URL, e.g. `https://7teenpos.pages.dev`, so Table QR codes printed from the Android APK open cleanly on customer phones)
 4. Click **Test & Connect**. Your menu & tables upload automatically if the cloud database is empty, and all devices switch to **Cloud Live**.
+
+---
+
+## Thermal Receipt Printing (80mm / 58mm ESC/POS)
+
+7TeenPOS includes a built-in native Android/Huawei MatePad ESC/POS printer plugin (**zero third-party apps required**):
+
+- **Bluetooth Classic (SPP):** Pair your Xprinter / Gprinter / Taobao ESC/POS printer in tablet Bluetooth settings (`PIN: 0000` or `1234`), open **7TeenPOS → Settings → Thermal Receipt Printer**, tap **Scan Paired Printers**, select your printer, and tap **Test Print**.
+- **LAN / Wi-Fi (`IP:9100`):** Choose **LAN / Wi-Fi ESC/POS**, enter your printer IP (e.g. `192.168.1.100`), port `9100`, and tap **Test Print**.
+- **PC (USB / Driver):** Keep **PC / Browser Print** selected; supports Chrome `--kiosk-printing` for instant 1-click printing.
+- **Khmer, Chinese & English Safe:** Receipts are rendered as 203-DPI monochrome bitmaps (`576px` for 80mm, `384px` for 58mm) and sent in chunked ESC/POS raster strips (`GS v 0`) so Khmer script, Chinese characters, and QR codes print cleanly on any ESC/POS printer, with **auto-cut** and optional **RJ11 cash drawer kick**.

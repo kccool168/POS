@@ -3,7 +3,7 @@
   "appName": "7TeenPOS",
   "webDir": "dist",
   "android": {
-    "backgroundColor": "#141a1d",
+    "backgroundColor": "#F8F3E7",
     "allowMixedContent": true
   },
   "server": {

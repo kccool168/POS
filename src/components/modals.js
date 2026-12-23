@@ -144,13 +144,13 @@ export function openModifierModal(item, onAdd) {
 }
 
 // 2. Dual-Currency Checkout Modal (Cash USD + KHR split, KHQR, ABA Pay, Card)
-export function openCheckoutModal({ totalUsd, orderNoPreview, onComplete }) {
+export function openCheckoutModal({ totalUsd, orderNoPreview, initialMethod = 'cash', onComplete }) {
   const lang = store.state.lang;
   const t = createTranslator(lang);
   const rate = Number(store.state.settings.exchangeRate) || 4100;
   const totalKhr = roundKhr(totalUsd * rate);
 
-  let method = 'cash';
+  let method = initialMethod || 'cash';
   let tenderedUsd = totalUsd;
   let tenderedKhr = 0;
 
@@ -210,11 +210,14 @@ export function openCheckoutModal({ totalUsd, orderNoPreview, onComplete }) {
                   </div>
                 </div>
                 <div class="quick-cash-row">
-                  <button type="button" class="btn btn-secondary btn-sm" data-quick="exact-usd">${t('exactUsd')}</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-quick="exact-usd">${t('exactUsd')}</button>
                   <button type="button" class="btn btn-secondary btn-sm" data-quick="exact-khr">${t('exactKhr')}</button>
+                  <button type="button" class="btn btn-secondary btn-sm num" data-quick="u1">$1</button>
+                  <button type="button" class="btn btn-secondary btn-sm num" data-quick="u2">$2</button>
                   <button type="button" class="btn btn-secondary btn-sm num" data-quick="u5">$5</button>
                   <button type="button" class="btn btn-secondary btn-sm num" data-quick="u10">$10</button>
                   <button type="button" class="btn btn-secondary btn-sm num" data-quick="u20">$20</button>
+                  <button type="button" class="btn btn-secondary btn-sm num" data-quick="k10000">10,000 ៛</button>
                   <button type="button" class="btn btn-secondary btn-sm num" data-quick="k20000">20,000 ៛</button>
                   <button type="button" class="btn btn-secondary btn-sm num" data-quick="k50000">50,000 ៛</button>
                 </div>
@@ -323,9 +326,12 @@ export function openCheckoutModal({ totalUsd, orderNoPreview, onComplete }) {
         const q = btn.dataset.quick;
         if (q === 'exact-usd') { tenderedUsd = totalUsd; tenderedKhr = 0; }
         else if (q === 'exact-khr') { tenderedUsd = 0; tenderedKhr = totalKhr; }
+        else if (q === 'u1') { tenderedUsd = 1; tenderedKhr = 0; }
+        else if (q === 'u2') { tenderedUsd = 2; tenderedKhr = 0; }
         else if (q === 'u5') { tenderedUsd = 5; tenderedKhr = 0; }
         else if (q === 'u10') { tenderedUsd = 10; tenderedKhr = 0; }
         else if (q === 'u20') { tenderedUsd = 20; tenderedKhr = 0; }
+        else if (q === 'k10000') { tenderedUsd = 0; tenderedKhr = 10000; }
         else if (q === 'k20000') { tenderedUsd = 0; tenderedKhr = 20000; }
         else if (q === 'k50000') { tenderedUsd = 0; tenderedKhr = 50000; }
         if (uInput) uInput.value = Number(tenderedUsd).toFixed(2);
@@ -390,6 +396,9 @@ export function buildReceiptHtml(order, mode = 'customer') {
   return `
     <div class="receipt-paper">
       <div class="receipt-center">
+        <div class="receipt-logo-wrap">
+          <img src="./icons/logo-7teen-receipt.png" alt="7Teen Café" class="receipt-logo" />
+        </div>
         <div style="font-size:15px;font-weight:700">${escapeHtml(s.storeName)}</div>
         <div>${escapeHtml(s.storeAddress)}</div>
         <div>Tel: ${escapeHtml(s.storePhone)}</div>

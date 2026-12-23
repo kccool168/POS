@@ -3,7 +3,7 @@
 export const ROLE_PERMISSIONS = {
   owner: {
     label: { en: 'Owner / Admin', km: 'ម្ចាស់ហាង', zh: '店主' },
-    color: '#0f766e',
+    color: '#1371B8',
     tabs: ['pos', 'tables', 'kitchen', 'inventory', 'menu', 'analytics', 'staff', 'settings'],
     canVoid: true,
     canDiscount: true,

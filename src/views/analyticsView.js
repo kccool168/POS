@@ -113,13 +113,13 @@ export function renderAnalyticsView(container) {
       <div class="charts-grid">
         <div class="chart-card">
           <h3>${t('revenueTrend')}</h3>
-          ${renderBarChart(dayBuckets, { height: 215, color: '#0f766e', valueFmt: (v) => '$' + v.toFixed(0) })}
+          ${renderBarChart(dayBuckets, { height: 215, color: '#1371B8', valueFmt: (v) => '$' + v.toFixed(0) })}
         </div>
         <div class="chart-card">
           <h3>${t('paymentMix')}</h3>
           ${renderDonutChart(
             [
-              { label: t('payCash'), value: paySums.cash, color: '#0f766e' },
+              { label: t('payCash'), value: paySums.cash, color: '#1371B8' },
               { label: t('payKhqr'), value: paySums.khqr, color: '#c81e2b' },
               { label: t('payAba'), value: paySums.aba, color: '#005b7f' },
               { label: t('payCard'), value: paySums.card, color: '#b45309' },

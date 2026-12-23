@@ -43,24 +43,27 @@ export function renderCustomerOrderView(container) {
 
       <div class="qr-phone-frame">
         <div class="qr-phone-header">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
-            <div>
-              <h1>${escapeHtml(state.settings.storeName)}</h1>
-              <div style="font-size:12px;opacity:0.8">${escapeHtml(t('qrOrderingFor'))}: <strong>${t('table')} ${escapeHtml(tableCode)}</strong></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <div class="qr-brand-row">
+              <img src="./icons/logo-7teen.png" alt="7Teen Café" class="qr-brand-logo" />
+              <div>
+                <h1>${escapeHtml(state.settings.storeName)}</h1>
+                <div style="font-size:12px;opacity:0.9">${escapeHtml(t('qrOrderingFor'))}: <strong>${t('table')} ${escapeHtml(tableCode)}</strong></div>
+              </div>
             </div>
             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
-              <span class="badge" style="background:rgba(255,255,255,0.16);color:#fff">${icon('qr', 13)} ${escapeHtml(tableCode)}</span>
-              <span style="font-size:10.5px;color:${isCloudLive ? '#5eead4' : '#94a3b8'};font-weight:600">
+              <span class="badge" style="background:rgba(248,243,231,0.22);color:#fff;border:1px solid rgba(248,243,231,0.35)">${icon('qr', 13)} ${escapeHtml(tableCode)}</span>
+              <span style="font-size:10.5px;color:${isCloudLive ? '#bbf7d0' : '#dbeafe'};font-weight:600">
                 ● ${isCloudLive ? t('cloudLive') : t('cloudLocal')}
               </span>
             </div>
           </div>
 
           <div class="pill-tabs" style="flex-wrap:wrap;gap:5px;padding-bottom:0">
-            <button type="button" class="pill-tab ${qrCategory === 'all' ? 'active' : ''}" data-qr-cat="all" style="padding:4px 10px;font-size:11.5px;${qrCategory === 'all' ? 'background:#14b8a6;border-color:#14b8a6;color:#fff' : 'background:rgba(255,255,255,0.1);border-color:transparent;color:#d6e0e5'}">${t('all')}</button>
+            <button type="button" class="pill-tab ${qrCategory === 'all' ? 'active' : ''}" data-qr-cat="all" style="padding:5px 11px;font-size:11.5px;${qrCategory === 'all' ? 'background:#F8F3E7;border-color:#F8F3E7;color:#1371B8;box-shadow:0 2px 6px rgba(0,0,0,0.14)' : 'background:rgba(255,255,255,0.16);border-color:transparent;color:#F8F3E7;box-shadow:none'}">${t('all')}</button>
             ${state.categories
               .map(
-                (c) => `<button type="button" class="pill-tab ${qrCategory === c.id ? 'active' : ''}" data-qr-cat="${c.id}" style="padding:4px 10px;font-size:11.5px;${qrCategory === c.id ? 'background:#14b8a6;border-color:#14b8a6;color:#fff' : 'background:rgba(255,255,255,0.1);border-color:transparent;color:#d6e0e5'}">${escapeHtml(getLocalized(c.name, lang))}</button>`
+                (c) => `<button type="button" class="pill-tab ${qrCategory === c.id ? 'active' : ''}" data-qr-cat="${c.id}" style="padding:5px 11px;font-size:11.5px;${qrCategory === c.id ? 'background:#F8F3E7;border-color:#F8F3E7;color:#1371B8;box-shadow:0 2px 6px rgba(0,0,0,0.14)' : 'background:rgba(255,255,255,0.16);border-color:transparent;color:#F8F3E7;box-shadow:none'}">${escapeHtml(getLocalized(c.name, lang))}</button>`
               )
               .join('')}
           </div>

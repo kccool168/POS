@@ -1,4 +1,4 @@
-// Full Cashier POS Register View
+// Full Cashier POS Register View — 7Teen Café Speed UX
 import { store } from '../data/store.js';
 import { createTranslator } from '../data/i18n.js';
 import { escapeHtml, formatKhr, formatUsd, getLocalized } from '../utils/format.js';
@@ -6,12 +6,70 @@ import { icon } from '../utils/icons.js';
 import { loadPrinterConfig } from '../utils/printer.js';
 import { openCheckoutModal, openModifierModal, openReceiptModal, showToast } from '../components/modals.js';
 
+const GRID_MODE_KEY = '7teenpos_grid_mode';
+
+function getGridMode() {
+  try {
+    return localStorage.getItem(GRID_MODE_KEY) === 'compact' ? 'compact' : 'photo';
+  } catch {
+    return 'photo';
+  }
+}
+
+function setGridMode(mode) {
+  try {
+    localStorage.setItem(GRID_MODE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// Compute default modifier labels & price delta for 1-Tap Quick-Add
+function getDefaultModifiers(item, lang) {
+  const mods = [];
+  let delta = 0;
+  if (Array.isArray(item.modifierGroups) && item.modifierGroups.length > 0) {
+    item.modifierGroups.forEach((g) => {
+      const first = g.options?.[0];
+      if (first) {
+        mods.push(getLocalized(first.label, lang));
+        delta += Number(first.delta) || 0;
+      }
+    });
+  }
+  return { mods, delta };
+}
+
+// Rank top 6 popular available items from order history (fallback to café drinks & top menu)
+function getPopularItems(state) {
+  const counts = {};
+  state.orders.forEach((order) => {
+    if (order.status === 'voided') return;
+    (order.items || []).forEach((it) => {
+      const key = it.itemId || it.id;
+      if (key) counts[key] = (counts[key] || 0) + (Number(it.qty) || 1);
+    });
+  });
+
+  const available = state.menu.filter((item) => store.getItemAvailability(item) !== 'out');
+  const ranked = [...available].sort((a, b) => {
+    const diff = (counts[b.id] || 0) - (counts[a.id] || 0);
+    if (diff !== 0) return diff;
+    // Prioritize coffee/tea drinks when tied (café counter speed)
+    const drinkA = a.categoryId === 'coffee' || a.categoryId === 'tea' ? 1 : 0;
+    const drinkB = b.categoryId === 'coffee' || b.categoryId === 'tea' ? 1 : 0;
+    return drinkB - drinkA;
+  });
+  return ranked.slice(0, 6);
+}
+
 export function renderPosView(container) {
   const { state, ui } = store;
   const lang = state.lang;
   const t = createTranslator(lang);
   const rate = Number(state.settings.exchangeRate) || 4100;
   const perms = store.getPermissions();
+  const gridMode = getGridMode();
 
   const catMap = Object.fromEntries(state.categories.map((c) => [c.id, c]));
   const query = ui.searchQuery.trim().toLowerCase();
@@ -27,6 +85,8 @@ export function renderPosView(container) {
     );
   });
 
+  const popularItems = !query ? getPopularItems(state) : [];
+
   const cartCountMap = {};
   ui.cart.forEach((l) => {
     cartCountMap[l.itemId] = (cartCountMap[l.itemId] || 0) + l.qty;
@@ -34,6 +94,20 @@ export function renderPosView(container) {
 
   const cartItemCount = ui.cart.reduce((s, l) => s + l.qty, 0);
   const totals = store.getCartTotals();
+
+  const completeAndShowReceipt = (payment) => {
+    const order = store.createOrder({
+      items: ui.cart,
+      orderType: ui.orderType,
+      tableCode: ui.selectedTableCode,
+      discountPct: ui.discountPct,
+      source: 'pos',
+      payment,
+    });
+    store.clearCart();
+    showToast(`${t('paymentSuccess')} (#${order.orderNo})`, 'success');
+    openReceiptModal(order, 'customer', { autoPrint: Boolean(loadPrinterConfig().autoPrintReceipt) });
+  };
 
   container.innerHTML = `
     <div class="pos-layout">
@@ -43,6 +117,16 @@ export function renderPosView(container) {
             ${icon('search', 16)}
             <input id="pos-search" class="input" type="search" value="${escapeHtml(ui.searchQuery)}" placeholder="${escapeHtml(t('searchMenu'))}" />
           </div>
+
+          <div class="grid-mode-toggle" role="group" aria-label="Grid layout">
+            <button type="button" class="grid-mode-btn ${gridMode === 'photo' ? 'active' : ''}" data-grid-mode="photo" title="${t('photoGrid')}">
+              ${icon('grid', 14)}<span>${t('photoGrid')}</span>
+            </button>
+            <button type="button" class="grid-mode-btn ${gridMode === 'compact' ? 'active' : ''}" data-grid-mode="compact" title="${t('compactGrid')}">
+              ${icon('compactGrid', 14)}<span>${t('compactGrid')}</span>
+            </button>
+          </div>
+
           ${
             state.heldOrders.length
               ? `
@@ -72,18 +156,74 @@ export function renderPosView(container) {
             .join('')}
         </div>
 
+        ${
+          popularItems.length
+            ? `
+              <div class="popular-strip" aria-label="${escapeHtml(t('popularDrinks'))}">
+                <span class="popular-label">${icon('star', 13)} ${t('popularDrinks')}</span>
+                ${popularItems
+                  .map(
+                    (item) => `
+                    <button type="button" class="popular-chip" data-quick-add="${item.id}" title="${escapeHtml(getLocalized(item.name, lang))}">
+                      <span>${escapeHtml(getLocalized(item.name, lang))}</span>
+                      <span class="popular-chip-price num">${formatUsd(item.price)}</span>
+                    </button>
+                  `
+                  )
+                  .join('')}
+              </div>
+            `
+            : ''
+        }
+
         <div class="pos-grid-scroll">
           ${
             filteredMenu.length === 0
               ? `<div class="empty-state">${icon('search', 36)}<div>No matching menu items</div></div>`
-              : `<div class="product-grid">
+              : `<div class="product-grid ${gridMode === 'compact' ? 'compact' : ''}">
                   ${filteredMenu
                     .map((item) => {
                       const cat = catMap[item.categoryId] || { icon: 'bowl', tone: 'tone-mains' };
                       const avail = store.getItemAvailability(item);
                       const inCart = cartCountMap[item.id] || 0;
+                      const hasMods = Array.isArray(item.modifierGroups) && item.modifierGroups.length > 0;
+                      const isOut = avail === 'out';
+
+                      if (gridMode === 'compact') {
+                        return `
+                          <div class="product-card ${isOut ? 'out-of-stock' : ''} ${inCart > 0 ? 'in-cart' : ''}" role="button" tabindex="${isOut ? '-1' : '0'}" data-add-item="${item.id}" aria-disabled="${isOut}">
+                            <div class="compact-top-row">
+                              <span class="compact-code-badge ${cat.tone}">
+                                ${icon(cat.icon, 12)} ${escapeHtml(item.code || cat.id)}
+                              </span>
+                              ${
+                                isOut
+                                  ? `<span class="badge badge-danger" style="padding:2px 6px;font-size:10px">${t('outOfStock')}</span>`
+                                  : inCart > 0
+                                  ? `<span class="compact-qty-badge num">${inCart}</span>`
+                                  : avail === 'low'
+                                  ? `<span class="badge badge-warning" style="padding:2px 6px;font-size:10px">${t('lowStock')}</span>`
+                                  : ''
+                              }
+                            </div>
+                            <div class="product-name">${escapeHtml(getLocalized(item.name, lang))}</div>
+                            <div class="product-prices">
+                              <div class="product-price-stack">
+                                <span class="product-price-usd num">${formatUsd(item.price)}</span>
+                                <span class="product-price-khr num">${formatKhr(item.price, rate)}</span>
+                              </div>
+                              ${
+                                hasMods && !isOut
+                                  ? `<button type="button" class="product-custom-btn" data-customize-item="${item.id}" title="${escapeHtml(t('customize'))}">${icon('sliders', 12)}</button>`
+                                  : ''
+                              }
+                            </div>
+                          </div>
+                        `;
+                      }
+
                       return `
-                        <button type="button" class="product-card ${avail === 'out' ? 'out-of-stock' : ''}" data-add-item="${item.id}" ${avail === 'out' ? 'disabled' : ''}>
+                        <div class="product-card ${isOut ? 'out-of-stock' : ''} ${inCart > 0 ? 'in-cart' : ''}" role="button" tabindex="${isOut ? '-1' : '0'}" data-add-item="${item.id}" aria-disabled="${isOut}">
                           <div class="product-media">
                             ${
                               item.image
@@ -100,11 +240,20 @@ export function renderPosView(container) {
                           <div class="product-body">
                             <div class="product-name">${escapeHtml(getLocalized(item.name, lang))}</div>
                             <div class="product-prices">
-                              <span class="product-price-usd num">${formatUsd(item.price)}</span>
-                              <span class="product-price-khr num">${formatKhr(item.price, rate)}</span>
+                              <div class="product-price-stack">
+                                <span class="product-price-usd num">${formatUsd(item.price)}</span>
+                                <span class="product-price-khr num">${formatKhr(item.price, rate)}</span>
+                              </div>
+                              ${
+                                hasMods && !isOut
+                                  ? `<button type="button" class="product-custom-btn" data-customize-item="${item.id}" title="${escapeHtml(t('customize'))}">
+                                       ${icon('sliders', 12)}<span>${t('customize')}</span>
+                                     </button>`
+                                  : ''
+                              }
                             </div>
                           </div>
-                        </button>
+                        </div>
                       `;
                     })
                     .join('')}
@@ -213,6 +362,15 @@ export function renderPosView(container) {
             </div>
           </div>
 
+          <div class="speed-pay-row">
+            <button type="button" class="btn btn-speed-cash" id="btn-speed-cash" ${ui.cart.length === 0 ? 'disabled' : ''}>
+              ${icon('zap', 15)} ${t('quickCash')}
+            </button>
+            <button type="button" class="btn btn-speed-khqr" id="btn-speed-khqr" ${ui.cart.length === 0 ? 'disabled' : ''}>
+              ${icon('qr', 15)} ${t('quickKhqr')}
+            </button>
+          </div>
+
           <div class="cart-actions">
             <button type="button" class="btn btn-secondary btn-lg" id="btn-send-kitchen" ${ui.cart.length === 0 ? 'disabled' : ''}>
               ${icon('kitchen', 16)} ${t('sendKitchen')}
@@ -244,6 +402,13 @@ export function renderPosView(container) {
     }
   });
 
+  container.querySelectorAll('[data-grid-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setGridMode(btn.dataset.gridMode);
+      renderPosView(container);
+    });
+  });
+
   container.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.ui.activeCategory = btn.dataset.cat;
@@ -251,16 +416,39 @@ export function renderPosView(container) {
     });
   });
 
-  container.querySelectorAll('[data-add-item]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const item = state.menu.find((m) => m.id === btn.dataset.addItem);
-      if (!item) return;
-      if (item.modifierGroups && item.modifierGroups.length > 0) {
-        openModifierModal(item, (mods, delta, note) => {
-          store.addToCart(item, mods, delta, note);
-        });
-      } else {
-        store.addToCart(item, [], 0, '');
+  // 1-Tap Quick-Add helper
+  const quickAddItem = (itemId) => {
+    const item = state.menu.find((m) => m.id === itemId);
+    if (!item || store.getItemAvailability(item) === 'out') return;
+    const { mods, delta } = getDefaultModifiers(item, lang);
+    store.addToCart(item, mods, delta, '');
+  };
+
+  // Popular bar 1-tap add
+  container.querySelectorAll('[data-quick-add]').forEach((btn) => {
+    btn.addEventListener('click', () => quickAddItem(btn.dataset.quickAdd));
+  });
+
+  // Card Customize button (stops bubbling so card quick-add doesn't fire)
+  container.querySelectorAll('[data-customize-item]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = state.menu.find((m) => m.id === btn.dataset.customizeItem);
+      if (!item || store.getItemAvailability(item) === 'out') return;
+      openModifierModal(item, (mods, delta, note) => {
+        store.addToCart(item, mods, delta, note);
+      });
+    });
+  });
+
+  // Main Product Card 1-Tap Quick-Add
+  container.querySelectorAll('[data-add-item]').forEach((card) => {
+    const triggerAdd = () => quickAddItem(card.dataset.addItem);
+    card.addEventListener('click', triggerAdd);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        triggerAdd();
       }
     });
   });
@@ -317,24 +505,36 @@ export function renderPosView(container) {
     openReceiptModal(order, 'kitchen', { autoPrint: Boolean(loadPrinterConfig().autoPrintKitchen) });
   });
 
+  // Speed Pay #1: 1-Tap Exact Cash & Receipt
+  container.querySelector('#btn-speed-cash')?.addEventListener('click', () => {
+    if (!ui.cart.length) return;
+    completeAndShowReceipt({
+      method: 'cash',
+      tenderedUsd: Number(totals.total),
+      tenderedKhr: 0,
+      changeUsd: 0,
+    });
+  });
+
+  // Speed Pay #2: 1-Tap Open KHQR Payment Screen
+  container.querySelector('#btn-speed-khqr')?.addEventListener('click', () => {
+    if (!ui.cart.length) return;
+    openCheckoutModal({
+      totalUsd: totals.total,
+      orderNoPreview: String(state.nextOrderSeq),
+      initialMethod: 'khqr',
+      onComplete: completeAndShowReceipt,
+    });
+  });
+
+  // Full Dual-Currency Checkout Modal
   container.querySelector('#btn-checkout')?.addEventListener('click', () => {
     if (!ui.cart.length) return;
     openCheckoutModal({
       totalUsd: totals.total,
       orderNoPreview: String(state.nextOrderSeq),
-      onComplete(payment) {
-        const order = store.createOrder({
-          items: ui.cart,
-          orderType: ui.orderType,
-          tableCode: ui.selectedTableCode,
-          discountPct: ui.discountPct,
-          source: 'pos',
-          payment,
-        });
-        store.clearCart();
-        showToast(`${t('paymentSuccess')} (#${order.orderNo})`, 'success');
-        openReceiptModal(order, 'customer', { autoPrint: Boolean(loadPrinterConfig().autoPrintReceipt) });
-      },
+      initialMethod: 'cash',
+      onComplete: completeAndShowReceipt,
     });
   });
 

@@ -310,7 +310,13 @@ class SupabaseSyncEngine {
   }
 
   async connect(cfg, { autoPushIfEmpty = true } = {}) {
-    const url = (cfg.url || '').trim().replace(/\/+$/, '');
+    let url = (cfg.url || '').trim().replace(/\/+$/, '');
+    const dashMatch = url.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+    if (dashMatch) {
+      url = `https://${dashMatch[1]}.supabase.co`;
+    } else {
+      url = url.replace(/\/(rest|auth|storage|realtime)\/v1.*$/i, '');
+    }
     const anonKey = (cfg.anonKey || '').trim();
     if (!url || !anonKey) {
       this.setStatus('error', 'Enter both Supabase Project URL and Anon Key.');

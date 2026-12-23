@@ -101,6 +101,8 @@ alter table public.pos_ingredients enable row level security;
 alter table public.pos_orders enable row level security;
 alter table public.pos_stock_logs enable row level security;
 
+grant usage on schema public to anon, authenticated;
+
 do $$
 declare
   tbl text;
@@ -113,6 +115,7 @@ begin
     'pos_orders',
     'pos_stock_logs'
   ] loop
+    execute format('grant select, insert, update, delete on table public.%I to anon, authenticated', tbl);
     execute format('drop policy if exists "7teenpos_anon_all" on public.%I', tbl);
     execute format('create policy "7teenpos_anon_all" on public.%I for all to anon, authenticated using (true) with check (true)', tbl);
   end loop;

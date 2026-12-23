@@ -8,6 +8,7 @@ import { cloudSync, loadCloudConfig, saveCloudConfig, schemaSql } from '../data/
 import {
   isNativeAndroid,
   kickCashDrawer,
+  listConnectedUsbPrinters,
   listPairedBluetoothPrinters,
   loadPrinterConfig,
   printViaConfiguredPrinter,
@@ -15,6 +16,7 @@ import {
 } from '../utils/printer.js';
 
 let cachedBtDevices = [];
+let cachedUsbDevices = [];
 
 export function renderSettingsView(container) {
   const { state, ui } = store;
@@ -38,7 +40,9 @@ export function renderSettingsView(container) {
       : `<span class="badge badge-neutral"><span class="badge-dot"></span> ${t('cloudLocal')}</span>`;
 
   const printerBadge =
-    pCfg.mode === 'bluetooth'
+    pCfg.mode === 'usb'
+      ? `<span class="badge badge-success">USB-C / OTG · ${pCfg.paperWidth}mm</span>`
+      : pCfg.mode === 'bluetooth'
       ? `<span class="badge badge-primary">Bluetooth · ${pCfg.paperWidth}mm</span>`
       : pCfg.mode === 'tcp'
       ? `<span class="badge badge-info">LAN/Wi-Fi · ${pCfg.paperWidth}mm</span>`
@@ -54,7 +58,7 @@ export function renderSettingsView(container) {
         <button type="button" class="btn btn-primary" id="btn-save-settings">${icon('check', 16)} ${t('save')}</button>
       </div>
 
-      <!-- Native Thermal Printer Setup Card (Option B) -->
+      <!-- Native Thermal Printer Setup Card (Option B: USB-C + Bluetooth + LAN) -->
       <div class="card card-pad" style="margin-bottom:16px">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px">
           <div>
@@ -78,9 +82,10 @@ export function renderSettingsView(container) {
           <div class="field">
             <label>${t('printerMode')}</label>
             <select id="prt-mode" class="select">
-              <option value="browser" ${pCfg.mode === 'browser' ? 'selected' : ''}>PC / Browser Print (USB / Driver)</option>
+              <option value="usb" ${pCfg.mode === 'usb' ? 'selected' : ''}>USB-C / OTG Direct Cable (Android / Huawei MatePad)</option>
               <option value="bluetooth" ${pCfg.mode === 'bluetooth' ? 'selected' : ''}>Bluetooth ESC/POS (Android / Huawei MatePad)</option>
               <option value="tcp" ${pCfg.mode === 'tcp' ? 'selected' : ''}>LAN / Wi-Fi ESC/POS (IP:9100 — Android / MatePad)</option>
+              <option value="browser" ${pCfg.mode === 'browser' ? 'selected' : ''}>PC / Browser Print (USB / Driver)</option>
             </select>
           </div>
           <div class="field">
@@ -95,13 +100,34 @@ export function renderSettingsView(container) {
         ${
           !nativeAndroid && pCfg.mode !== 'browser'
             ? `<div style="background:var(--warning-soft);color:var(--warning);padding:9px 12px;border-radius:var(--radius-sm);font-size:12px;font-weight:600;margin-bottom:12px">
-                 You are currently viewing on a Web Browser. Direct Bluetooth / LAN socket printing activates inside the <strong>7TeenPOS Android / Huawei MatePad APK</strong>; PC browsers use standard USB/Driver print.
+                 You are currently viewing on a Web Browser. Direct USB-C / Bluetooth / LAN socket printing activates inside the <strong>7TeenPOS Android / Huawei MatePad APK</strong>; PC browsers use standard USB/Driver print.
                </div>`
             : ''
         }
 
         ${
-          pCfg.mode === 'bluetooth'
+          pCfg.mode === 'usb'
+            ? `
+              <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:12px;margin-bottom:12px">
+                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+                  <span class="text-sm fw-700">Connected USB-C / OTG Printer (Auto-Detect Ready)</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-scan-usb">${icon('refresh', 13)} Scan USB Printers</button>
+                </div>
+                <div class="field">
+                  <label>USB Device</label>
+                  <select id="prt-usb-select" class="select">
+                    <option value="">Auto-detect connected USB-C printer (Recommended)</option>
+                    ${cachedUsbDevices
+                      .map(
+                        (d) => `<option value="${escapeHtml(d.deviceName)}" data-usb-name="${escapeHtml(d.name)}" ${d.deviceName === pCfg.usbDeviceName ? 'selected' : ''}>${d.isPrinter ? '🖨 ' : ''}${escapeHtml(d.name)} (${escapeHtml(d.deviceName)})</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+                <div class="text-xs muted" style="margin-top:6px">Plug your USB-C cable into the MatePad, power ON the printer, and tap <strong>Test Print</strong> (tap <strong>OK</strong> on the Android USB permission popup the first time).</div>
+              </div>
+            `
+            : pCfg.mode === 'bluetooth'
             ? `
               <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:12px;margin-bottom:12px">
                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
@@ -358,6 +384,9 @@ export function renderSettingsView(container) {
   const persistPrinterFromDom = () => {
     const mode = document.getElementById('prt-mode')?.value || pCfg.mode;
     const paperWidth = Number(document.getElementById('prt-width')?.value) || 80;
+    const usbSel = document.getElementById('prt-usb-select');
+    const usbDeviceName = usbSel ? usbSel.value : (pCfg.usbDeviceName || '');
+    const usbName = usbSel?.selectedOptions?.[0]?.dataset?.usbName || pCfg.usbName || '';
     const btSel = document.getElementById('prt-bt-select');
     const btAddrInput = document.getElementById('prt-bt-addr');
     const btAddress = (btAddrInput?.value ?? pCfg.btAddress ?? '').trim();
@@ -368,6 +397,8 @@ export function renderSettingsView(container) {
     return savePrinterConfig({
       mode,
       paperWidth,
+      usbDeviceName,
+      usbName,
       btAddress,
       btName,
       tcpHost,
@@ -389,6 +420,25 @@ export function renderSettingsView(container) {
 
   container.querySelector('#prt-width')?.addEventListener('change', () => {
     persistPrinterFromDom();
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#prt-usb-select')?.addEventListener('change', () => {
+    persistPrinterFromDom();
+  });
+
+  container.querySelector('#btn-scan-usb')?.addEventListener('click', async () => {
+    const res = await listConnectedUsbPrinters();
+    if (!res.ok) {
+      showToast(res.error || 'USB scan unavailable', 'warning');
+      return;
+    }
+    cachedUsbDevices = res.devices;
+    if (cachedUsbDevices.length === 0) {
+      showToast('No USB printer found. Make sure printer is ON and connected via USB-C OTG cable.', 'warning');
+    } else {
+      showToast(`Detected ${cachedUsbDevices.length} USB printer(s)!`, 'success');
+    }
     renderSettingsView(container);
   });
 

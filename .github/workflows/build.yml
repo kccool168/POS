@@ -50,7 +50,8 @@ jobs:
       - name: Prepare Release Files
         run: |
           mkdir -p release-files
-          TAG_NAME="${GITHUB_REF_NAME:-latest}"
+          RAW_TAG="${GITHUB_REF_NAME:-latest}"
+          TAG_NAME="${RAW_TAG//\//-}"
           cp android/app/build/outputs/apk/debug/app-debug.apk "release-files/7TeenPOS-${TAG_NAME}.apk"
           (cd dist && zip -r "../release-files/7TeenPOS-Web-${TAG_NAME}.zip" .)
 

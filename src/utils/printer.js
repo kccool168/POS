@@ -17,8 +17,10 @@ export function isNativeAndroid() {
 
 export function loadPrinterConfig() {
   const defaults = {
-    mode: isNativeAndroid() ? 'bluetooth' : 'browser', // browser | bluetooth | tcp
+    mode: isNativeAndroid() ? 'usb' : 'browser', // browser | usb | bluetooth | tcp
     paperWidth: 80, // 80 (576 dots) | 58 (384 dots)
+    usbDeviceName: '',
+    usbName: '',
     btName: '',
     btAddress: '',
     tcpHost: '',
@@ -50,6 +52,22 @@ export function savePrinterConfig(partial) {
   return next;
 }
 
+export async function listConnectedUsbPrinters() {
+  if (!isNativeAndroid()) {
+    return {
+      ok: false,
+      error: 'Direct USB-C / OTG detection is available inside the 7TeenPOS Android / Huawei MatePad APK.',
+      devices: [],
+    };
+  }
+  try {
+    const res = await ThermalPrinter.listUsbPrinters();
+    return { ok: true, devices: res?.devices || [] };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Could not detect USB printers.', devices: [] };
+  }
+}
+
 export async function listPairedBluetoothPrinters() {
   if (!isNativeAndroid()) {
     return {
@@ -71,12 +89,13 @@ export async function kickCashDrawer() {
   if (!isNativeAndroid() || cfg.mode === 'browser') {
     return {
       ok: false,
-      error: 'Cash drawer kick requires Bluetooth or LAN/Wi-Fi printer mode on the Android / MatePad APK.',
+      error: 'Cash drawer kick requires USB-C, Bluetooth, or LAN/Wi-Fi printer mode on the Android / MatePad APK.',
     };
   }
   try {
     await ThermalPrinter.openCashDrawer({
       mode: cfg.mode,
+      usbDeviceName: cfg.usbDeviceName || '',
       address: cfg.btAddress,
       host: cfg.tcpHost,
       port: Number(cfg.tcpPort) || 9100,
@@ -428,6 +447,7 @@ export async function printViaConfiguredPrinter({
   try {
     const res = await ThermalPrinter.printImage({
       mode: cfg.mode,
+      usbDeviceName: cfg.usbDeviceName || '',
       address: cfg.btAddress,
       host: cfg.tcpHost,
       port: Number(cfg.tcpPort) || 9100,

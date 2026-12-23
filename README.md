@@ -1,4 +1,4 @@
-# SoraPOS — Multilingual F&B POS System
+# 7TeenPOS — Multilingual F&B POS System
 
 All-in-one restaurant & café Point of Sale web application tailored for the Cambodian F&B market (USD / KHR dual-currency, KHQR / ABA Pay workflow, table QR self-ordering, and trilingual UI).
 

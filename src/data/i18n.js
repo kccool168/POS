@@ -8,7 +8,7 @@ export const LANGUAGES = [
 
 export const I18N = {
   en: {
-    appName: 'SoraPOS',
+    appName: '7TeenPOS',
     tagline: 'F&B Point of Sale',
     nav_pos: 'POS',
     nav_tables: 'Tables',
@@ -190,7 +190,7 @@ export const I18N = {
     zone_Rooftop: 'Rooftop',
   },
   km: {
-    appName: 'SoraPOS',
+    appName: '7TeenPOS',
     tagline: 'ប្រព័ន្ធគិតលុយភោជនីយដ្ឋាន',
     nav_pos: 'គិតលុយ',
     nav_tables: 'តុអាហារ',
@@ -372,7 +372,7 @@ export const I18N = {
     zone_Rooftop: 'ដំបូល',
   },
   zh: {
-    appName: 'SoraPOS',
+    appName: '7TeenPOS',
     tagline: '餐饮智能收银系统',
     nav_pos: '收银',
     nav_tables: '桌台',

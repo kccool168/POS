@@ -468,7 +468,7 @@ export function openReceiptModal(order, initialMode = 'customer') {
   const syncQrAndPrint = () => {
     const slot = document.getElementById('receipt-qr-slot');
     if (slot) {
-      renderQrInto(slot, `SORAPOS:${order.orderNo}:${order.total.toFixed(2)}`);
+      renderQrInto(slot, `7TEENPOS:${order.orderNo}:${order.total.toFixed(2)}`);
     }
   };
 

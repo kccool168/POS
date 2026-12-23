@@ -1,8 +1,8 @@
-// Reactive localStorage-backed state store for SoraPOS
+// Reactive localStorage-backed state store for 7TeenPOS
 import { createSeedState, ROLE_PERMISSIONS } from './seed.js';
 import { playChime } from '../utils/sound.js';
 
-const STORAGE_KEY = 'sorapos_state_v1';
+const STORAGE_KEY = '7teenpos_state_v1';
 
 class PosStore {
   constructor() {

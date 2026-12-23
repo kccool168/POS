@@ -217,7 +217,7 @@ export function renderAnalyticsView(container) {
         o.status === 'voided' ? 'voided' : o.paymentStatus,
       ]),
     ];
-    downloadCsv(`sorapos-sales-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    downloadCsv(`7teenpos-sales-${new Date().toISOString().slice(0, 10)}.csv`, rows);
     showToast('CSV exported', 'success');
   });
 

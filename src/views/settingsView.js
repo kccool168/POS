@@ -103,7 +103,7 @@ export function renderSettingsView(container) {
 
   container.querySelector('#btn-save-settings')?.addEventListener('click', () => {
     store.updateSettings({
-      storeName: document.getElementById('set-name').value.trim() || 'SoraPOS',
+      storeName: document.getElementById('set-name').value.trim() || '7TeenPOS',
       storeAddress: document.getElementById('set-addr').value.trim(),
       storePhone: document.getElementById('set-phone').value.trim(),
       receiptFooter: document.getElementById('set-footer').value,

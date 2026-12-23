@@ -1,4 +1,4 @@
-// Main Application Entry & Shell Renderer for SoraPOS
+// Main Application Entry & Shell Renderer for 7TeenPOS
 import './styles/tokens.css';
 import './styles/layout.css';
 import './styles/components.css';
@@ -65,7 +65,7 @@ function renderApp() {
   appEl.innerHTML = `
     <div class="app-shell">
       <nav class="nav-rail" aria-label="Main navigation">
-        <button type="button" class="brand-mark" id="brand-home-btn" title="${escapeHtml(state.settings.storeName)}">S</button>
+        <button type="button" class="brand-mark" id="brand-home-btn" title="${escapeHtml(state.settings.storeName)}">7T</button>
         <div class="nav-items">
           ${NAV_ITEMS.map((item) => {
             const allowed = perms.tabs.includes(item.id);

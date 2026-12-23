@@ -45,15 +45,15 @@ export function createSeedState() {
   const day = 24 * hour;
 
   const settings = {
-    storeName: 'Sora Bistro & Coffee',
+    storeName: '7Teen Coffee & Bistro',
     storeAddress: 'St 360, BKK1, Phnom Penh',
     storePhone: '+855 11 223 319',
     exchangeRate: 4100,
     vatRate: 0,
     serviceRate: 0,
-    receiptFooter: 'Wi-Fi: SoraGuest / 88888888\nThank you! Come again soon.',
-    bakongId: 'sorabistro@aba',
-    abaMerchant: 'SORA-BKK1-001',
+    receiptFooter: 'Wi-Fi: 7TeenGuest / 88888888\nThank you! Come again soon.',
+    bakongId: '7teen@aba',
+    abaMerchant: '7TEEN-BKK1-001',
     soundAlerts: true,
     autoDeduct: true,
     openingFloatUsd: 100,

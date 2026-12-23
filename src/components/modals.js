@@ -12,6 +12,7 @@ import {
 } from '../utils/format.js';
 import { icon } from '../utils/icons.js';
 import { buildDemoKhqrPayload, buildTableQrUrl, renderQrInto } from '../utils/qr.js';
+import { cloudSync } from '../data/supabaseSync.js';
 
 const modalRoot = () => document.getElementById('modal-root');
 const toastRoot = () => document.getElementById('toast-root');
@@ -501,7 +502,8 @@ export function openReceiptModal(order, initialMode = 'customer') {
 // 4. Table QR Code Preview Modal
 export function openTableQrModal(table) {
   const t = createTranslator(store.state.lang);
-  const url = buildTableQrUrl(table.code);
+  const url = buildTableQrUrl(table.code, cloudSync.config);
+  const isLocalhostUrl = /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(url);
   openModal(
     `
       <div class="modal-header">
@@ -512,8 +514,13 @@ export function openTableQrModal(table) {
         <div class="qr-preview-box">
           <div style="font-family:var(--font-display);font-weight:800;font-size:18px">${escapeHtml(store.state.settings.storeName)}</div>
           <div id="table-qr-svg"></div>
-          <div class="badge badge-primary">${t('table')} ${escapeHtml(table.code)} · ${escapeHtml(table.zone)} · ${table.seats} ${t('seats')}</div>
+          <div class="badge badge-primary">${t('table')} ${escapeHtml(table.code)} · ${escapeHtml(t('zone_' + table.zone))} · ${table.seats} ${t('seats')}</div>
           <div class="text-xs subtle" style="word-break:break-all;text-align:center;max-width:320px">${escapeHtml(url)}</div>
+          ${
+            isLocalhostUrl
+              ? `<div class="text-xs" style="color:var(--warning);text-align:center;max-width:310px">Tip: Set <strong>Public Web App URL</strong> in Settings → Cloud Sync so customers on their phones can open this QR link.</div>`
+              : ''
+          }
         </div>
       </div>
       <div class="modal-footer">
@@ -690,8 +697,14 @@ export function openMenuItemModal(existing = null) {
           const file = e.target.files?.[0];
           if (!file) return;
           try {
-            imageData = await compressImageFile(file, 480, 0.82);
+            const compressed = await compressImageFile(file, 480, 0.82);
+            const cloudUrl = await cloudSync.uploadMenuPhotoDataUrl(
+              compressed,
+              existing?.id || document.getElementById('mi-code')?.value || 'item'
+            );
+            imageData = cloudUrl || compressed;
             previewEl.innerHTML = renderPhotoPreview();
+            if (cloudUrl) showToast('Photo uploaded to Supabase Storage', 'success');
           } catch {
             showToast('Could not read image', 'error');
           }

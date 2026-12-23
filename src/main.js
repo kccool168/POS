@@ -10,7 +10,7 @@ import { store } from './data/store.js';
 import { createTranslator, LANGUAGES } from './data/i18n.js';
 import { escapeHtml, formatElapsed, getLocalized } from './utils/format.js';
 import { icon } from './utils/icons.js';
-import { openStaffSwitchModal } from './components/modals.js';
+import { openStaffSwitchModal, showToast } from './components/modals.js';
 
 import { renderPosView } from './views/posView.js';
 import { renderTablesView } from './views/tablesView.js';
@@ -102,6 +102,23 @@ function renderApp() {
           </div>
 
           <div class="topbar-right">
+            <button
+              type="button"
+              class="cloud-chip ${ui.cloud?.status || 'local'}"
+              id="topbar-cloud-btn"
+              title="${escapeHtml(ui.cloud?.errorMessage || t('cloudSyncTitle'))}"
+            >
+              <span class="cloud-dot"></span>
+              <span>${
+                ui.cloud?.status === 'connected'
+                  ? t('cloudLive')
+                  : ui.cloud?.status === 'connecting'
+                  ? t('cloudConnecting')
+                  : ui.cloud?.status === 'error'
+                  ? t('cloudError')
+                  : t('cloudLocal')
+              }</span>
+            </button>
             <div class="rate-chip num">
               <span>$1 =</span>
               <strong>${Number(state.settings.exchangeRate).toLocaleString()} ៛</strong>
@@ -125,6 +142,7 @@ function renderApp() {
 
   // Bind shell controls
   appEl.querySelector('#brand-home-btn')?.addEventListener('click', () => store.setRoute(perms.tabs[0] || 'pos'));
+  appEl.querySelector('#topbar-cloud-btn')?.addEventListener('click', () => store.setRoute('settings'));
   appEl.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => store.setRoute(btn.dataset.nav));
   });
@@ -197,7 +215,13 @@ window.addEventListener('hashchange', () => {
 
 handleHashRoute();
 store.subscribe(renderApp);
+store.onRemoteOrder((order) => {
+  const t = createTranslator(store.state.lang);
+  const tbl = order.tableCode ? ` · ${t('table')} ${order.tableCode}` : '';
+  showToast(`${t('newRemoteOrder')} #${order.orderNo}${tbl}`, 'success');
+});
 renderApp();
+store.initCloudSync();
 
 // Register offline Service Worker for PC/Mobile Web App (PWA) builds
 if (

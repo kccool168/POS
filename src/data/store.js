@@ -1,6 +1,7 @@
-// Reactive localStorage-backed state store for 7TeenPOS
+// Reactive localStorage + optional Supabase Real-Time state store for 7TeenPOS
 import { createSeedState, ROLE_PERMISSIONS } from './seed.js';
 import { playChime } from '../utils/sound.js';
+import { cloudSync } from './supabaseSync.js';
 
 const STORAGE_KEY = '7teenpos_state_v1';
 
@@ -8,6 +9,7 @@ class PosStore {
   constructor() {
     this.state = this.load();
     this.listeners = new Set();
+    this.remoteOrderCallbacks = new Set();
     // Ephemeral UI state (cart, filters, current view)
     this.ui = {
       route: 'pos', // pos | tables | kitchen | inventory | menu | analytics | staff | settings | qrOrder
@@ -22,7 +24,105 @@ class PosStore {
       inventoryTab: 'ingredients',
       analyticsRange: '7d',
       mobileCartOpen: false,
+      cloud: cloudSync.getInfo(),
     };
+
+    this.bindCloudHandlers();
+  }
+
+  bindCloudHandlers() {
+    cloudSync.attachHandlers({
+      getState: () => this.state,
+      onStatusChange: (info) => {
+        this.ui.cloud = info;
+        this.emit(false);
+      },
+      onSnapshot: (snap) => {
+        if (snap.settings) this.state.settings = { ...this.state.settings, ...snap.settings };
+        if (snap.menu) this.state.menu = snap.menu;
+        if (snap.tables) this.state.tables = snap.tables;
+        if (snap.ingredients) this.state.ingredients = snap.ingredients;
+        if (snap.orders) {
+          this.state.orders = snap.orders;
+          this.syncNextOrderSeq();
+        }
+        if (snap.stockLogs) this.state.stockLogs = snap.stockLogs;
+        this.emit();
+      },
+      onOrderChange: (evt, order, isEcho) => {
+        if (evt === 'DELETE') {
+          this.state.orders = this.state.orders.filter((o) => o.id !== order.id);
+        } else {
+          const idx = this.state.orders.findIndex((o) => o.id === order.id);
+          const isNew = idx === -1;
+          if (isNew) {
+            this.state.orders.unshift(order);
+          } else {
+            this.state.orders[idx] = order;
+          }
+          this.syncNextOrderSeq();
+          if (isNew && !isEcho) {
+            if (this.state.settings.soundAlerts) playChime('order');
+            this.remoteOrderCallbacks.forEach((cb) => cb(order));
+          }
+        }
+        this.emit();
+      },
+      onTableChange: (evt, table) => {
+        const idx = this.state.tables.findIndex((t) => t.id === table.id);
+        if (idx === -1) this.state.tables.push(table);
+        else this.state.tables[idx] = table;
+        this.emit();
+      },
+      onIngredientChange: (evt, ing) => {
+        const idx = this.state.ingredients.findIndex((i) => i.id === ing.id);
+        if (idx === -1) this.state.ingredients.push(ing);
+        else this.state.ingredients[idx] = ing;
+        this.emit();
+      },
+      onMenuChange: (evt, item) => {
+        if (evt === 'DELETE') {
+          this.state.menu = this.state.menu.filter((m) => m.id !== item.id);
+        } else {
+          const idx = this.state.menu.findIndex((m) => m.id === item.id);
+          if (idx === -1) this.state.menu.push(item);
+          else this.state.menu[idx] = item;
+        }
+        this.emit();
+      },
+      onSettingsChange: (data) => {
+        this.state.settings = { ...this.state.settings, ...data };
+        this.emit();
+      },
+      onStockLogChange: (evt, log) => {
+        const idx = this.state.stockLogs.findIndex((l) => l.id === log.id);
+        if (idx === -1) this.state.stockLogs.unshift(log);
+        else this.state.stockLogs[idx] = log;
+        this.emit();
+      },
+    });
+  }
+
+  syncNextOrderSeq() {
+    const maxNo = this.state.orders.reduce((max, o) => {
+      const n = parseInt(o.orderNo, 10);
+      return Number.isFinite(n) && n > max ? n : max;
+    }, 1042);
+    if (maxNo + 1 > this.state.nextOrderSeq) {
+      this.state.nextOrderSeq = maxNo + 1;
+    }
+  }
+
+  async initCloudSync() {
+    const res = await cloudSync.initFromSavedConfig();
+    this.ui.cloud = cloudSync.getInfo();
+    this.emit(false);
+    return res;
+  }
+
+  onRemoteOrder(cb) {
+    this.remoteOrderCallbacks.add(cb);
+    return () => this.remoteOrderCallbacks.delete(cb);
   }
 
   load() {
@@ -53,8 +153,8 @@ class PosStore {
     return () => this.listeners.delete(fn);
   }
 
-  emit() {
-    this.persist();
+  emit(shouldPersist = true) {
+    if (shouldPersist) this.persist();
     this.listeners.forEach((fn) => fn(this.state, this.ui));
   }
 
@@ -130,7 +230,7 @@ class PosStore {
     } else if (window.location.hash.startsWith('#order/')) {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
-    this.emit();
+    this.emit(false);
   }
 
   switchStaff(staffId) {
@@ -164,7 +264,7 @@ class PosStore {
         done: false,
       });
     }
-    this.emit();
+    this.emit(false);
   }
 
   updateCartQty(key, delta) {
@@ -174,13 +274,13 @@ class PosStore {
     if (this.ui.cart[idx].qty <= 0) {
       this.ui.cart.splice(idx, 1);
     }
-    this.emit();
+    this.emit(false);
   }
 
   clearCart() {
     this.ui.cart = [];
     this.ui.discountPct = 0;
-    this.emit();
+    this.emit(false);
   }
 
   holdCurrentCart() {
@@ -225,27 +325,35 @@ class PosStore {
         changes.set(r.ingredientId, prev + r.qty * line.qty);
       }
     }
+    const updatedIngs = [];
+    const newLogs = [];
     changes.forEach((used, ingredientId) => {
       const ing = this.state.ingredients.find((x) => x.id === ingredientId);
       if (!ing) return;
       ing.stock = Math.max(0, Number((ing.stock - used).toFixed(2)));
-      this.state.stockLogs.unshift({
+      updatedIngs.push(ing);
+      const log = {
         id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         ts: Date.now(),
         ingredientId,
         delta: -used,
         reason: `Order #${orderNo} Recipe Deduction`,
         by: 'System',
-      });
+      };
+      this.state.stockLogs.unshift(log);
+      newLogs.push(log);
     });
+    if (updatedIngs.length) cloudSync.syncIngredients(updatedIngs);
+    if (newLogs.length) cloudSync.syncStockLogs(newLogs);
   }
 
   createOrder({ items, orderType, tableCode, source = 'pos', discountPct = 0, payment = null }) {
+    this.syncNextOrderSeq();
     const orderNo = String(this.state.nextOrderSeq++);
     const totals = this.getCartTotals(items, discountPct);
     const activeStaff = this.getActiveStaff();
     const order = {
-      id: `ord_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      id: `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       orderNo,
       source,
       orderType,
@@ -270,6 +378,7 @@ class PosStore {
 
     this.state.orders.unshift(order);
     this.deductRecipesForItems(items, orderNo);
+    cloudSync.syncOrder(order);
 
     if (order.tableCode) {
       const table = this.state.tables.find((t) => t.code === order.tableCode);
@@ -282,6 +391,7 @@ class PosStore {
           table.status = 'occupied';
           table.activeOrderId = order.id;
         }
+        cloudSync.syncTable(table);
       }
     }
 
@@ -303,11 +413,14 @@ class PosStore {
     order.tenderedKhr = payment.tenderedKhr || 0;
     order.changeUsd = payment.changeUsd || 0;
     order.paidAt = Date.now();
+    cloudSync.syncOrder(order);
+
     if (order.tableCode) {
       const t = this.state.tables.find((x) => x.code === order.tableCode);
       if (t && t.activeOrderId === order.id) {
         t.status = 'available';
         t.activeOrderId = null;
+        cloudSync.syncTable(t);
       }
     }
     if (this.state.settings.soundAlerts) playChime('paid');
@@ -320,11 +433,13 @@ class PosStore {
     if (!order) return;
     order.status = 'voided';
     order.kitchenStatus = 'served';
+    cloudSync.syncOrder(order);
     if (order.tableCode) {
       const t = this.state.tables.find((x) => x.code === order.tableCode);
       if (t && t.activeOrderId === order.id) {
         t.status = 'available';
         t.activeOrderId = null;
+        cloudSync.syncTable(t);
       }
     }
     this.emit();
@@ -335,6 +450,7 @@ class PosStore {
     const order = this.state.orders.find((o) => o.id === orderId);
     if (!order) return;
     order.kitchenStatus = status;
+    cloudSync.syncOrder(order);
     this.emit();
   }
 
@@ -344,20 +460,23 @@ class PosStore {
     const item = order.items.find((i) => i.key === itemKey);
     if (!item) return;
     item.done = !item.done;
+    cloudSync.syncOrder(order);
     this.emit();
   }
 
   // Table actions
   addTable(code, zone, seats) {
-    if (!code || this.state.tables.some((t) => t.code === code)) return false;
-    this.state.tables.push({
+    if (!code || this.state.tables.some((t) => t.code === code.toUpperCase())) return false;
+    const table = {
       id: `t_${Date.now()}`,
       code: code.toUpperCase(),
       zone: zone || 'Indoor',
       seats: Number(seats) || 4,
       status: 'available',
       activeOrderId: null,
-    });
+    };
+    this.state.tables.push(table);
+    cloudSync.syncTable(table);
     this.emit();
     return true;
   }
@@ -369,6 +488,7 @@ class PosStore {
     if (status === 'available') {
       t.activeOrderId = null;
     }
+    cloudSync.syncTable(t);
     this.emit();
   }
 
@@ -377,19 +497,22 @@ class PosStore {
     const ing = this.state.ingredients.find((x) => x.id === ingredientId);
     if (!ing) return;
     ing.stock = Math.max(0, Number((ing.stock + Number(delta)).toFixed(2)));
-    this.state.stockLogs.unshift({
-      id: `sl_${Date.now()}`,
+    const log = {
+      id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       ts: Date.now(),
       ingredientId,
       delta: Number(delta),
       reason: reason || (delta >= 0 ? 'Manual Stock In' : 'Manual Adjustment'),
       by: this.getActiveStaff().name,
-    });
+    };
+    this.state.stockLogs.unshift(log);
+    cloudSync.syncIngredients([ing]);
+    cloudSync.syncStockLogs([log]);
     this.emit();
   }
 
   addIngredient(data) {
-    this.state.ingredients.push({
+    const ing = {
       id: `ing_${Date.now()}`,
       name: { en: data.name, km: data.name, zh: data.name },
       unit: data.unit || 'g',
@@ -397,34 +520,45 @@ class PosStore {
       reorderAt: Number(data.reorderAt) || 100,
       unitCost: Number(data.unitCost) || 0,
       supplierId: data.supplierId || this.state.suppliers[0]?.id || '',
-    });
+    };
+    this.state.ingredients.push(ing);
+    cloudSync.syncIngredients([ing]);
     this.emit();
   }
 
   // Menu CRUD (with custom photo upload support)
   saveMenuItem(itemData) {
+    let savedItem;
+    let sortIdx = this.state.menu.length;
     if (itemData.id) {
       const idx = this.state.menu.findIndex((m) => m.id === itemData.id);
       if (idx !== -1) {
-        this.state.menu[idx] = { ...this.state.menu[idx], ...itemData };
+        savedItem = { ...this.state.menu[idx], ...itemData };
+        this.state.menu[idx] = savedItem;
+        sortIdx = idx;
       }
-    } else {
-      this.state.menu.push({
+    }
+    if (!savedItem) {
+      savedItem = {
         ...itemData,
         id: `item_${Date.now()}`,
         modifierGroups: [],
-      });
+      };
+      this.state.menu.push(savedItem);
     }
+    cloudSync.syncMenuItem(savedItem, sortIdx);
     this.emit();
   }
 
   deleteMenuItem(itemId) {
     this.state.menu = this.state.menu.filter((m) => m.id !== itemId);
+    cloudSync.deleteMenuItem(itemId);
     this.emit();
   }
 
   updateSettings(partial) {
     this.state.settings = { ...this.state.settings, ...partial };
+    cloudSync.syncSettings(this.state.settings);
     this.emit();
   }
 }

@@ -214,6 +214,55 @@
   color: var(--text-primary);
 }
 
+.cloud-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.cloud-chip:hover {
+  background: var(--bg-muted);
+}
+.cloud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.cloud-chip.connected {
+  background: var(--success-soft);
+  border-color: #b7e4c7;
+  color: var(--success);
+}
+.cloud-chip.connected .cloud-dot {
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.2);
+}
+.cloud-chip.connecting {
+  background: var(--warning-soft);
+  border-color: #f3d29b;
+  color: var(--warning);
+}
+.cloud-chip.connecting .cloud-dot {
+  background: var(--warning);
+}
+.cloud-chip.error {
+  background: var(--danger-soft);
+  border-color: #f5b9c7;
+  color: var(--danger);
+}
+.cloud-chip.error .cloud-dot {
+  background: var(--danger);
+}
+
 .lang-switch {
   display: inline-flex;
   background: var(--bg-muted);

@@ -1,4 +1,4 @@
-// Mobile-First Customer QR Self-Order Menu (real orders flow directly into POS & Kitchen Queue)
+// Mobile-First Customer QR Self-Order Menu (syncs live via Supabase when connected)
 import { store } from '../data/store.js';
 import { createTranslator, LANGUAGES } from '../data/i18n.js';
 import { escapeHtml, formatKhr, formatUsd, getLocalized } from '../utils/format.js';
@@ -7,7 +7,7 @@ import { openModifierModal, showToast } from '../components/modals.js';
 
 let qrCart = [];
 let qrCategory = 'all';
-let qrSubmittedOrderNo = null;
+let qrSubmittedOrderId = null;
 
 export function renderCustomerOrderView(container) {
   const { state, ui } = store;
@@ -16,10 +16,17 @@ export function renderCustomerOrderView(container) {
   const rate = Number(state.settings.exchangeRate) || 4100;
   const tableCode = ui.qrTableCode || 'T1';
   const catMap = Object.fromEntries(state.categories.map((c) => [c.id, c]));
+  const isCloudLive = ui.cloud?.status === 'connected';
+  const liveOrder = qrSubmittedOrderId
+    ? state.orders.find((o) => o.id === qrSubmittedOrderId)
+    : null;
 
   const items = state.menu.filter((m) => qrCategory === 'all' || m.categoryId === qrCategory);
   const totalUsd = qrCart.reduce((s, l) => s + l.unitPrice * l.qty, 0);
   const totalCount = qrCart.reduce((s, l) => s + l.qty, 0);
+
+  const steps = ['pending', 'preparing', 'ready', 'served'];
+  const currentStepIdx = liveOrder ? Math.max(0, steps.indexOf(liveOrder.kitchenStatus)) : 0;
 
   container.innerHTML = `
     <div class="qr-customer-shell">
@@ -41,7 +48,12 @@ export function renderCustomerOrderView(container) {
               <h1>${escapeHtml(state.settings.storeName)}</h1>
               <div style="font-size:12px;opacity:0.8">${escapeHtml(t('qrOrderingFor'))}: <strong>${t('table')} ${escapeHtml(tableCode)}</strong></div>
             </div>
-            <span class="badge" style="background:rgba(255,255,255,0.16);color:#fff">${icon('qr', 13)} ${escapeHtml(tableCode)}</span>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+              <span class="badge" style="background:rgba(255,255,255,0.16);color:#fff">${icon('qr', 13)} ${escapeHtml(tableCode)}</span>
+              <span style="font-size:10.5px;color:${isCloudLive ? '#5eead4' : '#94a3b8'};font-weight:600">
+                ● ${isCloudLive ? t('cloudLive') : t('cloudLocal')}
+              </span>
+            </div>
           </div>
 
           <div class="pill-tabs" style="flex-wrap:wrap;gap:5px;padding-bottom:0">
@@ -56,14 +68,29 @@ export function renderCustomerOrderView(container) {
 
         <div class="qr-phone-scroll">
           ${
-            qrSubmittedOrderNo
+            liveOrder
               ? `
-                <div class="card card-pad" style="text-align:center;margin:auto 0;display:flex;flex-direction:column;align-items:center;gap:10px">
+                <div class="card card-pad" style="text-align:center;margin:auto 0;display:flex;flex-direction:column;align-items:center;gap:12px">
                   <div style="width:54px;height:54px;border-radius:50%;background:var(--success-soft);color:var(--success);display:flex;align-items:center;justify-content:center">
                     ${icon('check', 28)}
                   </div>
                   <h2>${t('orderPlacedThanks')}</h2>
-                  <div class="badge badge-primary num" style="font-size:14px">${t('orderNo')} #${escapeHtml(qrSubmittedOrderNo)} · ${t('table')} ${escapeHtml(tableCode)}</div>
+                  <div class="badge badge-primary num" style="font-size:14px">${t('orderNo')} #${escapeHtml(liveOrder.orderNo)} · ${t('table')} ${escapeHtml(tableCode)}</div>
+
+                  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%;margin-top:4px">
+                    ${steps
+                      .map((st, idx) => {
+                        const done = idx <= currentStepIdx;
+                        return `
+                          <div style="display:flex;flex-direction:column;align-items:center;gap:4px">
+                            <div style="width:100%;height:5px;border-radius:99px;background:${done ? 'var(--primary)' : 'var(--bg-muted)'}"></div>
+                            <span style="font-size:11px;font-weight:${done ? 700 : 500};color:${done ? 'var(--primary-text)' : 'var(--text-muted)'}">${t(st)}</span>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+
                   <p class="text-sm muted">${t('orderPlacedHint')}</p>
                   <button type="button" class="btn btn-primary" id="qr-order-more">${t('orderMore')}</button>
                 </div>
@@ -97,7 +124,7 @@ export function renderCustomerOrderView(container) {
         </div>
 
         ${
-          !qrSubmittedOrderNo && totalCount > 0
+          !liveOrder && totalCount > 0
             ? `
               <div class="qr-phone-footer">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px">
@@ -116,7 +143,7 @@ export function renderCustomerOrderView(container) {
   `;
 
   container.querySelector('#qr-back-btn')?.addEventListener('click', () => {
-    qrSubmittedOrderNo = null;
+    qrSubmittedOrderId = null;
     store.setRoute('tables');
   });
 
@@ -171,14 +198,14 @@ export function renderCustomerOrderView(container) {
       source: 'qr',
       payment: null,
     });
-    qrSubmittedOrderNo = order.orderNo;
+    qrSubmittedOrderId = order.id;
     qrCart = [];
     showToast(`${t('orderSentKitchen')} (#${order.orderNo})`, 'success');
     renderCustomerOrderView(container);
   });
 
   container.querySelector('#qr-order-more')?.addEventListener('click', () => {
-    qrSubmittedOrderNo = null;
+    qrSubmittedOrderId = null;
     renderCustomerOrderView(container);
   });
 }

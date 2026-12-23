@@ -2,15 +2,25 @@ package com.seventeenpos.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.PendingIntent;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.util.Base64;
 
@@ -30,13 +40,20 @@ import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Native ESC/POS Thermal Printer plugin for 7TeenPOS (Bluetooth Classic SPP + LAN/Wi-Fi TCP).
+ * Native ESC/POS Thermal Printer plugin for 7TeenPOS:
+ * - USB-C / OTG Direct Cable (Android UsbManager Bulk OUT)
+ * - Bluetooth Classic (SPP + RFCOMM ch.1 fallback)
+ * - LAN / Wi-Fi TCP (IP:9100)
  * Zero Google Play Services dependencies — works natively on Android 7+ and Huawei MatePad (HarmonyOS).
  */
 @CapacitorPlugin(
@@ -54,8 +71,10 @@ import java.util.concurrent.Executors;
 public class ThermalPrinterPlugin extends Plugin {
 
     private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    private static final String ACTION_USB_PERMISSION = "com.seventeenpos.app.USB_PRINTER_PERMISSION";
     private static final int TCP_TIMEOUT_MS = 5000;
-    private static final int BAND_HEIGHT = 32; // Strip height prevents buffer overflow on budget Taobao printers
+    private static final int USB_TIMEOUT_MS = 5000;
+    private static final int BAND_HEIGHT = 32;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private BluetoothAdapter getBtAdapter() {
@@ -69,12 +88,87 @@ public class ThermalPrinterPlugin extends Plugin {
         return BluetoothAdapter.getDefaultAdapter();
     }
 
+    private UsbManager getUsbManager() {
+        Context ctx = getContext();
+        if (ctx == null) return null;
+        return (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
+    }
+
     private boolean hasBtPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return getPermissionState("bluetooth") == PermissionState.GRANTED;
         }
         return true;
     }
+
+    // ---------- USB-C / OTG Printer Discovery ----------
+
+    private UsbInterface findPrinterInterface(UsbDevice device) {
+        // First pass: look specifically for USB Printer Class (7) with Bulk OUT endpoint
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            UsbInterface iface = device.getInterface(i);
+            if (iface.getInterfaceClass() == UsbConstants.USB_CLASS_PRINTER && findBulkOutEndpoint(iface) != null) {
+                return iface;
+            }
+        }
+        // Second pass: fallback for vendor-specific Taobao USB-to-serial / printer chips with Bulk OUT
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            UsbInterface iface = device.getInterface(i);
+            if (findBulkOutEndpoint(iface) != null) {
+                return iface;
+            }
+        }
+        return null;
+    }
+
+    private UsbEndpoint findBulkOutEndpoint(UsbInterface iface) {
+        for (int j = 0; j < iface.getEndpointCount(); j++) {
+            UsbEndpoint ep = iface.getEndpoint(j);
+            if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK && ep.getDirection() == UsbConstants.USB_DIR_OUT) {
+                return ep;
+            }
+        }
+        return null;
+    }
+
+    @PluginMethod
+    public void listUsbPrinters(PluginCall call) {
+        UsbManager usbMgr = getUsbManager();
+        if (usbMgr == null) {
+            call.reject("USB Host service is unavailable on this device.");
+            return;
+        }
+        HashMap<String, UsbDevice> map = usbMgr.getDeviceList();
+        JSArray list = new JSArray();
+        if (map != null) {
+            for (UsbDevice dev : map.values()) {
+                UsbInterface iface = findPrinterInterface(dev);
+                boolean isPrinterClass = iface != null && iface.getInterfaceClass() == UsbConstants.USB_CLASS_PRINTER;
+                if (iface == null) continue;
+                JSObject item = new JSObject();
+                String prodName = null;
+                try {
+                    prodName = dev.getProductName();
+                } catch (Exception ignored) {
+                }
+                if (prodName == null || prodName.trim().isEmpty()) {
+                    prodName = String.format("USB Printer (%04X:%04X)", dev.getVendorId(), dev.getProductId());
+                }
+                item.put("name", prodName.trim());
+                item.put("deviceName", dev.getDeviceName());
+                item.put("vendorId", dev.getVendorId());
+                item.put("productId", dev.getProductId());
+                item.put("isPrinter", isPrinterClass);
+                item.put("hasPermission", usbMgr.hasPermission(dev));
+                list.put(item);
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("devices", list);
+        call.resolve(ret);
+    }
+
+    // ---------- Bluetooth Paired Printer Discovery ----------
 
     @PluginMethod
     public void listBluetoothPrinters(PluginCall call) {
@@ -124,6 +218,8 @@ public class ThermalPrinterPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    // ---------- Print Image (USB / Bluetooth / TCP) ----------
+
     @PluginMethod
     public void printImage(PluginCall call) {
         String mode = call.getString("mode", "bluetooth");
@@ -146,6 +242,7 @@ public class ThermalPrinterPlugin extends Plugin {
     private void executePrintImage(PluginCall call) {
         final String mode = call.getString("mode", "bluetooth");
         final String address = call.getString("address", "");
+        final String usbDeviceName = call.getString("usbDeviceName", "");
         final String host = call.getString("host", "");
         final int port = call.getInt("port", 9100);
         final String imageBase64 = call.getString("imageBase64", "");
@@ -177,7 +274,9 @@ public class ThermalPrinterPlugin extends Plugin {
                 byte[] escPos = buildEscPosRaster(raw, paperWidthPx, cut, openDrawer);
                 raw.recycle();
 
-                if ("tcp".equalsIgnoreCase(mode)) {
+                if ("usb".equalsIgnoreCase(mode)) {
+                    sendViaUsb(usbDeviceName, escPos);
+                } else if ("tcp".equalsIgnoreCase(mode)) {
                     sendViaTcp(host, port, escPos);
                 } else {
                     sendViaBluetooth(address, escPos, chunkSize, chunkDelayMs);
@@ -192,6 +291,8 @@ public class ThermalPrinterPlugin extends Plugin {
             }
         });
     }
+
+    // ---------- Cash Drawer Kick (USB / Bluetooth / TCP) ----------
 
     @PluginMethod
     public void openCashDrawer(PluginCall call) {
@@ -215,18 +316,20 @@ public class ThermalPrinterPlugin extends Plugin {
     private void executeOpenDrawer(PluginCall call) {
         final String mode = call.getString("mode", "bluetooth");
         final String address = call.getString("address", "");
+        final String usbDeviceName = call.getString("usbDeviceName", "");
         final String host = call.getString("host", "");
         final int port = call.getInt("port", 9100);
 
         executor.execute(() -> {
             try {
-                // ESC @ (init) + Kick pin 2 (m=0) + Kick pin 5 (m=1)
                 byte[] cmd = new byte[] {
                     0x1B, 0x40,
                     0x1B, 0x70, 0x00, 0x19, (byte) 0xFA,
                     0x1B, 0x70, 0x01, 0x19, (byte) 0xFA
                 };
-                if ("tcp".equalsIgnoreCase(mode)) {
+                if ("usb".equalsIgnoreCase(mode)) {
+                    sendViaUsb(usbDeviceName, cmd);
+                } else if ("tcp".equalsIgnoreCase(mode)) {
                     sendViaTcp(host, port, cmd);
                 } else {
                     sendViaBluetooth(address, cmd, 64, 10);
@@ -240,11 +343,8 @@ public class ThermalPrinterPlugin extends Plugin {
         });
     }
 
-    /**
-     * Converts any Bitmap to crisp 1-bit monochrome ESC/POS GS v 0 raster bands.
-     * Supports 80mm (576 dots) and 58mm (384 dots) thermal printers, preserving
-     * Khmer, Chinese, English, logos, and QR codes with zero printer-font dependency.
-     */
+    // ---------- ESC/POS 1-Bit Monochrome Raster Builder ----------
+
     private byte[] buildEscPosRaster(Bitmap src, int targetWidthPx, boolean cut, boolean openDrawer) throws IOException {
         int safeWidth = Math.max(128, (targetWidthPx / 8) * 8);
         int targetHeight = Math.max(1, Math.round((float) src.getHeight() * safeWidth / src.getWidth()));
@@ -266,19 +366,16 @@ public class ThermalPrinterPlugin extends Plugin {
         // Initialize printer & center alignment
         out.write(new byte[] { 0x1B, 0x40, 0x1B, 0x61, 0x01 });
 
-        // Kick RJ11 cash drawer right at start of cash receipt if enabled
         if (openDrawer) {
             out.write(new byte[] { 0x1B, 0x70, 0x00, 0x19, (byte) 0xFA });
         }
 
-        // Send horizontal bands (32px tall) so low-RAM Taobao printers never drop bytes
         for (int yStart = 0; yStart < targetHeight; yStart += BAND_HEIGHT) {
             int bandH = Math.min(BAND_HEIGHT, targetHeight - yStart);
-            // GS v 0 m xL xH yL yH
             out.write(0x1D);
             out.write(0x76);
             out.write(0x30);
-            out.write(0x00); // Normal 1x1 scale
+            out.write(0x00);
             out.write(bytesPerRow & 0xFF);
             out.write((bytesPerRow >> 8) & 0xFF);
             out.write(bandH & 0xFF);
@@ -304,16 +401,132 @@ public class ThermalPrinterPlugin extends Plugin {
             }
         }
 
-        // Feed bottom margin past tear bar / cutter
         out.write(new byte[] { 0x1B, 0x64, 0x04 });
 
         if (cut) {
-            // GS V 66 0 (feed & partial cut — supported by Xprinter, Gprinter, Epson, Rongta)
             out.write(new byte[] { 0x1D, 0x56, 0x42, 0x00 });
         }
 
         return out.toByteArray();
     }
+
+    // ---------- USB-C / OTG Transport ----------
+
+    private UsbDevice pickUsbPrinter(UsbManager usbMgr, String preferredDeviceName) {
+        HashMap<String, UsbDevice> map = usbMgr.getDeviceList();
+        if (map == null || map.isEmpty()) return null;
+
+        if (preferredDeviceName != null && !preferredDeviceName.trim().isEmpty()) {
+            UsbDevice exact = map.get(preferredDeviceName.trim());
+            if (exact != null && findPrinterInterface(exact) != null) return exact;
+        }
+
+        // Auto-select first USB Printer Class (7) device
+        UsbDevice fallback = null;
+        for (UsbDevice dev : map.values()) {
+            UsbInterface iface = findPrinterInterface(dev);
+            if (iface == null) continue;
+            if (iface.getInterfaceClass() == UsbConstants.USB_CLASS_PRINTER) {
+                return dev;
+            }
+            if (fallback == null) fallback = dev;
+        }
+        return fallback;
+    }
+
+    private boolean requestUsbPermissionSync(UsbManager usbMgr, UsbDevice device) throws IOException {
+        if (usbMgr.hasPermission(device)) return true;
+        Context ctx = getContext();
+        if (ctx == null) throw new IOException("App context unavailable.");
+
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicBoolean granted = new AtomicBoolean(false);
+
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (ACTION_USB_PERMISSION.equals(intent.getAction())) {
+                    granted.set(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false));
+                    latch.countDown();
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            ctx.registerReceiver(receiver, filter);
+        }
+
+        try {
+            Intent permIntent = new Intent(ACTION_USB_PERMISSION);
+            permIntent.setPackage(ctx.getPackageName());
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                flags |= PendingIntent.FLAG_MUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, 0, permIntent, flags);
+            usbMgr.requestPermission(device, pi);
+            latch.await(25, TimeUnit.SECONDS);
+            return granted.get() || usbMgr.hasPermission(device);
+        } catch (InterruptedException e) {
+            return usbMgr.hasPermission(device);
+        } finally {
+            try {
+                ctx.unregisterReceiver(receiver);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void sendViaUsb(String preferredDeviceName, byte[] data) throws IOException {
+        UsbManager usbMgr = getUsbManager();
+        if (usbMgr == null) {
+            throw new IOException("USB Host is not supported on this device.");
+        }
+        UsbDevice device = pickUsbPrinter(usbMgr, preferredDeviceName);
+        if (device == null) {
+            throw new IOException("No USB printer detected. Check that the printer is powered ON and plugged in with a data/OTG USB-C cable.");
+        }
+        if (!requestUsbPermissionSync(usbMgr, device)) {
+            throw new IOException("USB permission denied. Please tap OK on the USB prompt and try again.");
+        }
+
+        UsbInterface iface = findPrinterInterface(device);
+        if (iface == null) {
+            throw new IOException("Connected USB device does not expose a printer Bulk OUT endpoint.");
+        }
+        UsbEndpoint outEp = findBulkOutEndpoint(iface);
+        if (outEp == null) {
+            throw new IOException("No USB Bulk OUT endpoint found on printer.");
+        }
+
+        UsbDeviceConnection conn = usbMgr.openDevice(device);
+        if (conn == null) {
+            throw new IOException("Failed to open USB printer connection.");
+        }
+        try {
+            if (!conn.claimInterface(iface, true)) {
+                throw new IOException("Could not claim USB printer interface.");
+            }
+            int chunkSize = Math.min(4096, Math.max(64, outEp.getMaxPacketSize() * 16));
+            for (int offset = 0; offset < data.length; offset += chunkSize) {
+                int len = Math.min(chunkSize, data.length - offset);
+                byte[] slice = new byte[len];
+                System.arraycopy(data, offset, slice, 0, len);
+                int written = conn.bulkTransfer(outEp, slice, len, USB_TIMEOUT_MS);
+                if (written < 0) {
+                    throw new IOException("USB write failed at byte " + offset + " (check cable/paper).");
+                }
+            }
+            conn.releaseInterface(iface);
+        } finally {
+            conn.close();
+        }
+    }
+
+    // ---------- TCP (LAN / Wi-Fi) Transport ----------
 
     private void sendViaTcp(String host, int port, byte[] data) throws IOException {
         if (host == null || host.trim().isEmpty()) {
@@ -331,6 +544,8 @@ public class ThermalPrinterPlugin extends Plugin {
             }
         }
     }
+
+    // ---------- Bluetooth Classic SPP Transport ----------
 
     @SuppressLint("MissingPermission")
     private void sendViaBluetooth(String address, byte[] data, int chunkSize, int chunkDelayMs) throws IOException {
@@ -350,7 +565,6 @@ public class ThermalPrinterPlugin extends Plugin {
             socket.connect();
         } catch (IOException primaryErr) {
             closeQuietly(socket);
-            // Fallback to direct RFCOMM channel 1 (helps with some generic Taobao Bluetooth modules)
             try {
                 Method m = device.getClass().getMethod("createRfcommSocket", int.class);
                 socket = (android.bluetooth.BluetoothSocket) m.invoke(device, 1);
@@ -375,7 +589,6 @@ public class ThermalPrinterPlugin extends Plugin {
                     }
                 }
             }
-            // Give thermal printer buffer time to finish pulling the last strip before socket close
             try {
                 Thread.sleep(400);
             } catch (InterruptedException ignored) {

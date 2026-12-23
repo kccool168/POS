@@ -1,19 +1,32 @@
-// Store Settings, Supabase Free Cloud Sync, Dual Currency Rate, Tax, and Payment Config
+// Store Settings, Native Thermal Printer Setup, Supabase Free Cloud Sync, Currency & Tax
 import { store } from '../data/store.js';
 import { createTranslator } from '../data/i18n.js';
 import { escapeHtml, formatTime } from '../utils/format.js';
 import { icon } from '../utils/icons.js';
 import { showToast } from '../components/modals.js';
 import { cloudSync, loadCloudConfig, saveCloudConfig, schemaSql } from '../data/supabaseSync.js';
+import {
+  isNativeAndroid,
+  kickCashDrawer,
+  listPairedBluetoothPrinters,
+  loadPrinterConfig,
+  printViaConfiguredPrinter,
+  savePrinterConfig,
+} from '../utils/printer.js';
+
+let cachedBtDevices = [];
 
 export function renderSettingsView(container) {
   const { state, ui } = store;
-  const t = createTranslator(state.lang);
+  const lang = state.lang;
+  const t = createTranslator(lang);
   const s = state.settings;
   const cloudCfg = loadCloudConfig();
   const cloudState = ui.cloud || cloudSync.getInfo();
   const isConnected = cloudState.status === 'connected';
   const isConnecting = cloudState.status === 'connecting';
+  const pCfg = loadPrinterConfig();
+  const nativeAndroid = isNativeAndroid();
 
   const statusBadge =
     cloudState.status === 'connected'
@@ -24,6 +37,13 @@ export function renderSettingsView(container) {
       ? `<span class="badge badge-danger"><span class="badge-dot"></span> ${t('cloudError')}</span>`
       : `<span class="badge badge-neutral"><span class="badge-dot"></span> ${t('cloudLocal')}</span>`;
 
+  const printerBadge =
+    pCfg.mode === 'bluetooth'
+      ? `<span class="badge badge-primary">Bluetooth · ${pCfg.paperWidth}mm</span>`
+      : pCfg.mode === 'tcp'
+      ? `<span class="badge badge-info">LAN/Wi-Fi · ${pCfg.paperWidth}mm</span>`
+      : `<span class="badge badge-neutral">Browser · ${pCfg.paperWidth}mm</span>`;
+
   container.innerHTML = `
     <div class="view-scroll">
       <div class="section-header">
@@ -32,6 +52,160 @@ export function renderSettingsView(container) {
           <p>${t('settingsSubtitle')}</p>
         </div>
         <button type="button" class="btn btn-primary" id="btn-save-settings">${icon('check', 16)} ${t('save')}</button>
+      </div>
+
+      <!-- Native Thermal Printer Setup Card (Option B) -->
+      <div class="card card-pad" style="margin-bottom:16px">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('printer', 18)} ${t('printerTitle')}</h3>
+              ${printerBadge}
+            </div>
+            <p class="text-sm muted" style="margin-top:4px">${t('printerDesc')}</p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-test-print">${icon('printer', 14)} ${t('testPrint')}</button>
+            ${
+              pCfg.mode !== 'browser'
+                ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-kick-drawer">${icon('cash', 14)} ${t('openDrawer')}</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="form-grid-2" style="margin-bottom:12px">
+          <div class="field">
+            <label>${t('printerMode')}</label>
+            <select id="prt-mode" class="select">
+              <option value="browser" ${pCfg.mode === 'browser' ? 'selected' : ''}>PC / Browser Print (USB / Driver)</option>
+              <option value="bluetooth" ${pCfg.mode === 'bluetooth' ? 'selected' : ''}>Bluetooth ESC/POS (Android / Huawei MatePad)</option>
+              <option value="tcp" ${pCfg.mode === 'tcp' ? 'selected' : ''}>LAN / Wi-Fi ESC/POS (IP:9100 — Android / MatePad)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>${t('paperWidth')}</label>
+            <select id="prt-width" class="select">
+              <option value="80" ${Number(pCfg.paperWidth) === 80 ? 'selected' : ''}>80mm Thermal (576 dots — Standard)</option>
+              <option value="58" ${Number(pCfg.paperWidth) === 58 ? 'selected' : ''}>58mm Thermal (384 dots — Compact)</option>
+            </select>
+          </div>
+        </div>
+
+        ${
+          !nativeAndroid && pCfg.mode !== 'browser'
+            ? `<div style="background:var(--warning-soft);color:var(--warning);padding:9px 12px;border-radius:var(--radius-sm);font-size:12px;font-weight:600;margin-bottom:12px">
+                 You are currently viewing on a Web Browser. Direct Bluetooth / LAN socket printing activates inside the <strong>7TeenPOS Android / Huawei MatePad APK</strong>; PC browsers use standard USB/Driver print.
+               </div>`
+            : ''
+        }
+
+        ${
+          pCfg.mode === 'bluetooth'
+            ? `
+              <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:12px;margin-bottom:12px">
+                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+                  <span class="text-sm fw-700">${t('btSelectPrinter')}</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-scan-bt">${icon('refresh', 13)} ${t('scanBt')}</button>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label>Paired Device</label>
+                    <select id="prt-bt-select" class="select">
+                      <option value="">${pCfg.btAddress ? `${escapeHtml(pCfg.btName || 'Saved Printer')} (${escapeHtml(pCfg.btAddress)})` : '-- Pair printer in tablet Bluetooth settings, then tap Scan --'}</option>
+                      ${cachedBtDevices
+                        .map(
+                          (d) => `<option value="${escapeHtml(d.address)}" data-bt-name="${escapeHtml(d.name)}" ${d.address === pCfg.btAddress ? 'selected' : ''}>${d.isPrinter ? '🖨 ' : ''}${escapeHtml(d.name)} (${escapeHtml(d.address)})</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Bluetooth MAC Address</label>
+                    <input id="prt-bt-addr" class="input num" value="${escapeHtml(pCfg.btAddress)}" placeholder="AA:BB:CC:DD:EE:FF" />
+                  </div>
+                </div>
+              </div>
+            `
+            : pCfg.mode === 'tcp'
+            ? `
+              <div class="form-grid-2" style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:12px;margin-bottom:12px">
+                <div class="field">
+                  <label>Printer IP Address (LAN / Wi-Fi)</label>
+                  <input id="prt-tcp-host" class="input num" value="${escapeHtml(pCfg.tcpHost)}" placeholder="192.168.1.100" />
+                </div>
+                <div class="field">
+                  <label>TCP Port</label>
+                  <input id="prt-tcp-port" class="input num" type="number" value="${Number(pCfg.tcpPort) || 9100}" placeholder="9100" />
+                </div>
+              </div>
+            `
+            : ''
+        }
+
+        <div class="form-grid-2">
+          <div>
+            <div class="switch-row">
+              <div>
+                <div class="fw-600">${t('autoPrintReceipt')}</div>
+                <div class="text-xs muted">Print customer receipt immediately after checkout</div>
+              </div>
+              <label class="switch">
+                <input id="prt-auto-receipt" type="checkbox" ${pCfg.autoPrintReceipt ? 'checked' : ''} />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <div class="switch-row">
+              <div>
+                <div class="fw-600">${t('autoPrintKitchen')}</div>
+                <div class="text-xs muted">Print kitchen ticket automatically on Send Kitchen</div>
+              </div>
+              <label class="switch">
+                <input id="prt-auto-kitchen" type="checkbox" ${pCfg.autoPrintKitchen ? 'checked' : ''} />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <div class="switch-row">
+              <div>
+                <div class="fw-600">${t('autoCut')}</div>
+                <div class="text-xs muted">Trigger ESC/POS auto-cutter after each receipt</div>
+              </div>
+              <label class="switch">
+                <input id="prt-auto-cut" type="checkbox" ${pCfg.autoCut ? 'checked' : ''} />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <div class="switch-row">
+              <div>
+                <div class="fw-600">${t('openDrawerCash')}</div>
+                <div class="text-xs muted">Pulse RJ11 cash drawer port on Cash checkout</div>
+              </div>
+              <label class="switch">
+                <input id="prt-open-drawer" type="checkbox" ${pCfg.openDrawerOnCash ? 'checked' : ''} />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            ${
+              pCfg.mode === 'bluetooth'
+                ? `
+                  <div class="switch-row">
+                    <div>
+                      <div class="fw-600">Taobao / Budget Bluetooth Safe Buffer</div>
+                      <div class="text-xs muted">Send smaller chunks (256B) so budget printers never cut off</div>
+                    </div>
+                    <label class="switch">
+                      <input id="prt-bt-safe" type="checkbox" ${pCfg.btSafeMode ? 'checked' : ''} />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                `
+                : ''
+            }
+          </div>
+        </div>
       </div>
 
       <!-- Supabase Real-Time Cloud Sync Card -->
@@ -68,7 +242,7 @@ export function renderSettingsView(container) {
 
         <div class="field" style="margin-bottom:14px">
           <label>${t('publicMenuUrl')}</label>
-          <input id="cloud-public-url" class="input" type="url" value="${escapeHtml(cloudCfg.publicMenuUrl)}" placeholder="https://7teenpos.pages.dev (needed when printing Table QRs from Android APK)" />
+          <input id="cloud-public-url" class="input" type="url" value="${escapeHtml(cloudCfg.publicMenuUrl)}" placeholder="https://kccool168.github.io/POS" />
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
@@ -180,6 +354,87 @@ export function renderSettingsView(container) {
     </div>
   `;
 
+  // Helper to persist current printer inputs
+  const persistPrinterFromDom = () => {
+    const mode = document.getElementById('prt-mode')?.value || pCfg.mode;
+    const paperWidth = Number(document.getElementById('prt-width')?.value) || 80;
+    const btSel = document.getElementById('prt-bt-select');
+    const btAddrInput = document.getElementById('prt-bt-addr');
+    const btAddress = (btAddrInput?.value ?? pCfg.btAddress ?? '').trim();
+    const selOpt = btSel?.selectedOptions?.[0];
+    const btName = selOpt?.dataset?.btName || pCfg.btName || '';
+    const tcpHost = (document.getElementById('prt-tcp-host')?.value ?? pCfg.tcpHost ?? '').trim();
+    const tcpPort = Number(document.getElementById('prt-tcp-port')?.value) || pCfg.tcpPort || 9100;
+    return savePrinterConfig({
+      mode,
+      paperWidth,
+      btAddress,
+      btName,
+      tcpHost,
+      tcpPort,
+      autoPrintReceipt: Boolean(document.getElementById('prt-auto-receipt')?.checked),
+      autoPrintKitchen: Boolean(document.getElementById('prt-auto-kitchen')?.checked),
+      autoCut: Boolean(document.getElementById('prt-auto-cut')?.checked),
+      openDrawerOnCash: Boolean(document.getElementById('prt-open-drawer')?.checked),
+      btSafeMode: document.getElementById('prt-bt-safe')
+        ? Boolean(document.getElementById('prt-bt-safe').checked)
+        : pCfg.btSafeMode,
+    });
+  };
+
+  container.querySelector('#prt-mode')?.addEventListener('change', () => {
+    persistPrinterFromDom();
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#prt-width')?.addEventListener('change', () => {
+    persistPrinterFromDom();
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#prt-bt-select')?.addEventListener('change', (e) => {
+    const addr = e.target.value;
+    const addrEl = document.getElementById('prt-bt-addr');
+    if (addr && addrEl) addrEl.value = addr;
+    persistPrinterFromDom();
+  });
+
+  container.querySelector('#btn-scan-bt')?.addEventListener('click', async () => {
+    const res = await listPairedBluetoothPrinters();
+    if (!res.ok) {
+      showToast(res.error || 'Bluetooth scan unavailable', 'warning');
+      return;
+    }
+    cachedBtDevices = res.devices;
+    if (cachedBtDevices.length === 0) {
+      showToast('No paired Bluetooth devices found. Pair your printer in tablet Bluetooth settings first.', 'warning');
+    } else {
+      showToast(`Found ${cachedBtDevices.length} paired Bluetooth device(s)`, 'success');
+    }
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#btn-test-print')?.addEventListener('click', async () => {
+    persistPrinterFromDom();
+    const btn = document.getElementById('btn-test-print');
+    if (btn) btn.disabled = true;
+    const res = await printViaConfiguredPrinter({
+      mode: 'test',
+      settings: store.state.settings,
+      lang,
+      t,
+    });
+    if (btn) btn.disabled = false;
+    if (!res.ok) showToast(res.error || 'Test print failed', 'error');
+    else showToast(res.transport === 'browser' ? 'Opened browser test print dialog' : `Test receipt sent via ${res.transport.toUpperCase()}!`, 'success');
+  });
+
+  container.querySelector('#btn-kick-drawer')?.addEventListener('click', async () => {
+    persistPrinterFromDom();
+    const res = await kickCashDrawer();
+    showToast(res.ok ? 'Cash drawer pulse sent!' : res.error || 'Cash drawer failed', res.ok ? 'success' : 'warning');
+  });
+
   // Cloud Sync actions
   container.querySelector('#btn-copy-sql')?.addEventListener('click', async () => {
     try {
@@ -227,8 +482,9 @@ export function renderSettingsView(container) {
     showToast('Switched back to Local Mode', 'warning');
   });
 
-  // Save store settings + public QR URL
+  // Save all settings (Printer + Cloud URL + Store profile)
   container.querySelector('#btn-save-settings')?.addEventListener('click', () => {
+    persistPrinterFromDom();
     const publicMenuUrl = document.getElementById('cloud-public-url')?.value.trim() || '';
     saveCloudConfig({ publicMenuUrl });
     cloudSync.config = loadCloudConfig();

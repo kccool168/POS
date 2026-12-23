@@ -13,6 +13,7 @@ import {
 import { icon } from '../utils/icons.js';
 import { buildDemoKhqrPayload, buildTableQrUrl, renderQrInto } from '../utils/qr.js';
 import { cloudSync } from '../data/supabaseSync.js';
+import { loadPrinterConfig, printViaConfiguredPrinter } from '../utils/printer.js';
 
 const modalRoot = () => document.getElementById('modal-root');
 const toastRoot = () => document.getElementById('toast-root');
@@ -442,9 +443,13 @@ export function buildReceiptHtml(order, mode = 'customer') {
   `;
 }
 
-export function openReceiptModal(order, initialMode = 'customer') {
-  const t = createTranslator(store.state.lang);
+export function openReceiptModal(order, initialMode = 'customer', { autoPrint = false } = {}) {
+  const lang = store.state.lang;
+  const t = createTranslator(lang);
+  const printerCfg = loadPrinterConfig();
   let mode = initialMode;
+
+  const printLabel = `${t('print').replace('80mm', `${printerCfg.paperWidth || 80}mm`)}`;
 
   const render = () => `
     <div class="modal-header">
@@ -462,7 +467,7 @@ export function openReceiptModal(order, initialMode = 'customer') {
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" data-close-modal>${t('close')}</button>
-      <button class="btn btn-primary" id="do-print-btn">${icon('printer', 16)} ${t('print')}</button>
+      <button class="btn btn-primary" id="do-print-btn">${icon('printer', 16)} ${escapeHtml(printLabel)}</button>
     </div>
   `;
 
@@ -470,6 +475,26 @@ export function openReceiptModal(order, initialMode = 'customer') {
     const slot = document.getElementById('receipt-qr-slot');
     if (slot) {
       renderQrInto(slot, `7TEENPOS:${order.orderNo}:${order.total.toFixed(2)}`);
+    }
+  };
+
+  const triggerPrint = async () => {
+    const btn = document.getElementById('do-print-btn');
+    if (btn) btn.disabled = true;
+    const area = document.getElementById('receipt-preview-area');
+    const res = await printViaConfiguredPrinter({
+      order,
+      mode,
+      settings: store.state.settings,
+      lang,
+      t,
+      htmlFallback: area?.innerHTML || '',
+    });
+    if (btn) btn.disabled = false;
+    if (!res.ok) {
+      showToast(res.error || 'Print failed', 'error');
+    } else if (res.transport !== 'browser') {
+      showToast(`Printed via ${res.transport.toUpperCase()} printer!`, 'success');
     }
   };
 
@@ -486,15 +511,12 @@ export function openReceiptModal(order, initialMode = 'customer') {
             syncQrAndPrint();
           });
         });
-        document.getElementById('do-print-btn')?.addEventListener('click', () => {
-          const area = document.getElementById('receipt-preview-area');
-          if (printRoot() && area) {
-            printRoot().innerHTML = area.innerHTML;
-            window.print();
-          }
-        });
+        document.getElementById('do-print-btn')?.addEventListener('click', triggerPrint);
       };
       bind();
+      if (autoPrint) {
+        setTimeout(() => triggerPrint(), 180);
+      }
     },
   });
 }
@@ -537,11 +559,19 @@ export function openTableQrModal(table) {
           closeModal();
           store.setRoute('qrOrder', { qrTableCode: table.code });
         });
-        document.getElementById('qr-print-btn')?.addEventListener('click', () => {
-          if (printRoot()) {
-            printRoot().innerHTML = `<div class="receipt-paper receipt-center"><h3>${escapeHtml(store.state.settings.storeName)}</h3><div style="margin:8px 0">${slot.innerHTML}</div><div style="font-size:18px;font-weight:700">${t('table')} ${escapeHtml(table.code)}</div><div>${t('qrMenuTitle')}</div></div>`;
-            window.print();
-          }
+        document.getElementById('qr-print-btn')?.addEventListener('click', async () => {
+          const htmlFallback = `<div class="receipt-paper receipt-center"><h3>${escapeHtml(store.state.settings.storeName)}</h3><div style="margin:8px 0">${slot.innerHTML}</div><div style="font-size:18px;font-weight:700">${t('table')} ${escapeHtml(table.code)}</div><div>${t('qrMenuTitle')}</div></div>`;
+          const res = await printViaConfiguredPrinter({
+            mode: 'tableQr',
+            table,
+            tableUrl: url,
+            settings: store.state.settings,
+            lang: store.state.lang,
+            t,
+            htmlFallback,
+          });
+          if (!res.ok) showToast(res.error || 'Print failed', 'error');
+          else if (res.transport !== 'browser') showToast(`Table QR printed via ${res.transport.toUpperCase()}!`, 'success');
         });
       },
     }

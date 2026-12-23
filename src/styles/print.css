@@ -37,4 +37,10 @@
     font-size: 11px !important;
     color: #000 !important;
   }
+
+  #print-root.paper-58,
+  #print-root.paper-58 .receipt-paper {
+    width: 54mm !important;
+    font-size: 10px !important;
+  }
 }

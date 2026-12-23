@@ -14,9 +14,16 @@ import {
   printViaConfiguredPrinter,
   savePrinterConfig,
 } from '../utils/printer.js';
+import { APP_VERSION, applyUpdate, checkForUpdates } from '../utils/updater.js';
 
 let cachedBtDevices = [];
 let cachedUsbDevices = [];
+let updateState = {
+  checking: false,
+  downloading: false,
+  progress: 0,
+  result: null,
+};
 
 export function renderSettingsView(container) {
   const { state, ui } = store;
@@ -56,6 +63,79 @@ export function renderSettingsView(container) {
           <p>${t('settingsSubtitle')}</p>
         </div>
         <button type="button" class="btn btn-primary" id="btn-save-settings">${icon('check', 16)} ${t('save')}</button>
+      </div>
+
+      <!-- Software Update Card (Direct In-App Update) -->
+      <div class="card card-pad" style="margin-bottom:16px">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('download', 18)} ${t('updateTitle')}</h3>
+              <span class="badge badge-neutral num">v${escapeHtml(updateState.result?.currentVersion || APP_VERSION)}</span>
+              ${
+                updateState.result?.ok
+                  ? updateState.result.hasUpdate
+                    ? `<span class="badge badge-warning"><span class="badge-dot"></span> ${t('updateAvailable')}: v${escapeHtml(updateState.result.latestVersion)}</span>`
+                    : `<span class="badge badge-success"><span class="badge-dot"></span> ${t('upToDate')}</span>`
+                  : ''
+              }
+            </div>
+            <p class="text-sm muted" style="margin-top:4px">${t('updateDesc')}</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary" id="btn-check-update" ${updateState.checking || updateState.downloading ? 'disabled' : ''}>
+              ${icon('refresh', 15)} ${updateState.checking ? t('checkingUpdate') : t('checkUpdate')}
+            </button>
+            ${
+              updateState.result?.ok && updateState.result.hasUpdate
+                ? `<button type="button" class="btn btn-primary" id="btn-install-update" ${updateState.downloading ? 'disabled' : ''}>
+                     ${icon('download', 15)} ${
+                       updateState.downloading
+                         ? `Downloading ${updateState.progress}%...`
+                         : nativeAndroid
+                         ? `${t('installUpdate')} (v${escapeHtml(updateState.result.latestVersion)})`
+                         : t('refreshWebApp')
+                     }
+                   </button>`
+                : !nativeAndroid
+                ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-pwa">${t('refreshWebApp')}</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        ${
+          updateState.downloading
+            ? `<div style="margin-top:12px">
+                 <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px">
+                   <span class="fw-600">Downloading ${escapeHtml(updateState.result?.apkName || 'APK')}...</span>
+                   <span class="num fw-700" id="upd-pct-label">${updateState.progress}%</span>
+                 </div>
+                 <div style="height:8px;background:var(--bg-muted);border-radius:99px;overflow:hidden">
+                   <div id="upd-progress-bar" style="height:100%;width:${updateState.progress}%;background:var(--primary);border-radius:99px;transition:width 0.15s ease"></div>
+                 </div>
+               </div>`
+            : ''
+        }
+
+        ${
+          updateState.result && !updateState.result.ok
+            ? `<div style="background:var(--danger-soft);color:var(--danger);padding:9px 12px;border-radius:var(--radius-sm);font-size:12.5px;font-weight:600;margin-top:10px">
+                 ${escapeHtml(updateState.result.error || 'Could not check updates.')}
+               </div>`
+            : ''
+        }
+
+        ${
+          updateState.result?.ok && updateState.result.hasUpdate && updateState.result.releaseNotes
+            ? `<details style="margin-top:10px;border-top:1px solid var(--border-subtle);padding-top:8px">
+                 <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--primary-text)">
+                   What's new in v${escapeHtml(updateState.result.latestVersion)} ${updateState.result.apkSize ? `(${(updateState.result.apkSize / 1048576).toFixed(1)} MB)` : ''}
+                 </summary>
+                 <pre style="white-space:pre-wrap;font-family:var(--font-body);font-size:12px;color:var(--text-secondary);background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:8px;padding:10px;margin:8px 0 0;max-height:160px;overflow:auto">${escapeHtml(updateState.result.releaseNotes)}</pre>
+               </details>`
+            : ''
+        }
       </div>
 
       <!-- Native Thermal Printer Setup Card (Option B: USB-C + Bluetooth + LAN) -->
@@ -379,6 +459,52 @@ export function renderSettingsView(container) {
       </div>
     </div>
   `;
+
+  // Software Update actions
+  container.querySelector('#btn-check-update')?.addEventListener('click', async () => {
+    updateState.checking = true;
+    renderSettingsView(container);
+    const res = await checkForUpdates();
+    updateState.checking = false;
+    updateState.result = res;
+    if (!res.ok) {
+      showToast(res.error || 'Update check failed', 'error');
+    } else if (res.hasUpdate) {
+      showToast(`${t('updateAvailable')}: v${res.latestVersion}!`, 'success');
+    } else {
+      showToast(`${t('upToDate')} (v${res.currentVersion})`, 'success');
+    }
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#btn-install-update')?.addEventListener('click', async () => {
+    if (!updateState.result?.ok) return;
+    updateState.downloading = true;
+    updateState.progress = 2;
+    renderSettingsView(container);
+    const res = await applyUpdate(updateState.result, (evt) => {
+      const pct = Number(evt?.progress) || 0;
+      updateState.progress = pct;
+      const bar = document.getElementById('upd-progress-bar');
+      const lbl = document.getElementById('upd-pct-label');
+      const btn = document.getElementById('btn-install-update');
+      if (bar) bar.style.width = `${pct}%`;
+      if (lbl) lbl.textContent = `${pct}%`;
+      if (btn) btn.textContent = `Downloading ${pct}%...`;
+    });
+    updateState.downloading = false;
+    if (!res.ok) {
+      showToast(res.error || 'Update failed', res.needsPermission ? 'warning' : 'error');
+    } else if (res.mode === 'android') {
+      showToast('Installer opened — tap Update to finish!', 'success');
+    }
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#btn-refresh-pwa')?.addEventListener('click', async () => {
+    showToast('Refreshing latest web version...', 'success');
+    await applyUpdate({ platform: 'web' });
+  });
 
   // Helper to persist current printer inputs
   const persistPrinterFromDom = () => {

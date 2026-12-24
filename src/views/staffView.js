@@ -13,6 +13,12 @@ import {
   openZReportModal,
   showToast,
 } from '../components/modals.js';
+import {
+  fetchCurrentLocation,
+  fetchCurrentNetworkInfo,
+  normalizeAttendanceGuard,
+  verifyAttendanceConditions,
+} from '../utils/attendanceGuard.js';
 
 const ALL_TABS = ['pos', 'orders', 'tables', 'kitchen', 'inventory', 'menu', 'analytics', 'staff', 'settings'];
 
@@ -24,13 +30,16 @@ function formatDuration(minutes) {
 }
 
 function downloadTimesheetCsv(records) {
-  const header = ['Date', 'Staff Name', 'Role', 'Clock In', 'Clock Out', 'Duration (min)', 'Hours', 'Note'];
+  const header = ['Date', 'Staff Name', 'Role', 'Clock In', 'Clock Out', 'Duration (min)', 'Hours', 'Verified (GPS / Wi-Fi)', 'Note'];
   const rows = records.map((r) => {
     const inDate = new Date(r.clockInAt);
     const outDate = r.clockOutAt ? new Date(r.clockOutAt) : null;
     const mins = r.clockOutAt
       ? r.durationMin || Math.max(1, Math.round((r.clockOutAt - r.clockInAt) / 60000))
       : Math.max(0, Math.round((Date.now() - r.clockInAt) / 60000));
+    const verifyText = [r.clockInVerify?.summary ? `In: ${r.clockInVerify.summary}` : '', r.clockOutVerify?.summary ? `Out: ${r.clockOutVerify.summary}` : '']
+      .filter(Boolean)
+      .join(' | ');
     return [
       inDate.toISOString().slice(0, 10),
       r.staffName || '',
@@ -39,6 +48,7 @@ function downloadTimesheetCsv(records) {
       outDate ? outDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'ON DUTY',
       String(mins),
       (mins / 60).toFixed(2),
+      verifyText,
       r.note || '',
     ]
       .map((cell) => `"${String(cell).replaceAll('"', '""')}"`)
@@ -58,6 +68,7 @@ function downloadTimesheetCsv(records) {
 
 export function renderStaffView(container) {
   const { state, ui } = store;
+  const guardCfg = normalizeAttendanceGuard(state.settings.attendanceGuard);
   const lang = state.lang;
   const t = createTranslator(lang);
   const rate = Number(state.settings.exchangeRate) || 4100;
@@ -348,6 +359,127 @@ export function renderStaffView(container) {
               }
             </div>
 
+            <!-- Attendance Check-In Guard (GPS Shop Geofence + Store Wi-Fi) -->
+            <div class="card card-pad" style="margin-bottom:16px">
+              <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('lock', 17)} Attendance Location &amp; Store Wi-Fi Guard</h3>
+                    <span class="badge ${guardCfg.requireGps ? 'badge-success' : 'badge-neutral'}">
+                      GPS ${guardCfg.requireGps ? `≤ ${guardCfg.maxDistanceMeters}m ON` : 'OFF'}
+                    </span>
+                    <span class="badge ${guardCfg.requireWifi ? 'badge-success' : 'badge-neutral'}">
+                      Store Wi-Fi ${guardCfg.requireWifi ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <p class="text-xs muted" style="margin-top:3px">
+                    Require staff to be physically inside your store (GPS geofence) and connected to your Store Wi-Fi before Clock In / Clock Out. Syncs via Cloud Live.
+                  </p>
+                </div>
+                ${
+                  isOwner
+                    ? `
+                      <div style="display:flex;gap:6px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-guard-test">${icon('refresh', 13)} Test Check Now</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btn-guard-save">${icon('check', 14)} Save Guard Rules</button>
+                      </div>
+                    `
+                    : ''
+                }
+              </div>
+
+              ${
+                isOwner
+                  ? `
+                    <div class="form-grid-2" style="gap:14px">
+                      <!-- Condition 1: GPS Shop Geofence -->
+                      <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
+                        <div class="switch-row" style="padding:0">
+                          <div>
+                            <div class="fw-700 text-sm">1. Require GPS at Store</div>
+                            <div class="text-xs muted">Block clock-in if staff is outside store radius</div>
+                          </div>
+                          <label class="switch">
+                            <input id="guard-req-gps" type="checkbox" ${guardCfg.requireGps ? 'checked' : ''} />
+                            <span class="switch-slider"></span>
+                          </label>
+                        </div>
+
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                          <button type="button" class="btn btn-secondary btn-sm" id="btn-capture-gps">📍 Use Current Store Location</button>
+                          <span id="guard-gps-hint" class="text-xs muted">
+                            ${
+                              Number.isFinite(guardCfg.storeLat) && Number.isFinite(guardCfg.storeLng)
+                                ? `Saved: ${guardCfg.storeLat.toFixed(6)}, ${guardCfg.storeLng.toFixed(6)}`
+                                : 'Stand inside store & tap button'
+                            }
+                          </span>
+                        </div>
+
+                        <div class="form-grid-2" style="gap:8px">
+                          <div class="field">
+                            <label>Store Latitude</label>
+                            <input id="guard-lat" class="input num" type="number" step="any" value="${Number.isFinite(guardCfg.storeLat) ? guardCfg.storeLat : ''}" placeholder="11.556400" />
+                          </div>
+                          <div class="field">
+                            <label>Store Longitude</label>
+                            <input id="guard-lng" class="input num" type="number" step="any" value="${Number.isFinite(guardCfg.storeLng) ? guardCfg.storeLng : ''}" placeholder="104.928200" />
+                          </div>
+                        </div>
+
+                        <div class="form-grid-2" style="gap:8px;align-items:end">
+                          <div class="field">
+                            <label>Max Distance (meters)</label>
+                            <input id="guard-radius" class="input num" type="number" min="5" max="5000" step="5" value="${guardCfg.maxDistanceMeters}" />
+                          </div>
+                          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;padding-bottom:8px">
+                            <input id="guard-acc-margin" type="checkbox" ${guardCfg.allowAccuracyMargin ? 'checked' : ''} />
+                            Allow indoor GPS drift margin
+                          </label>
+                        </div>
+                      </div>
+
+                      <!-- Condition 2: Store Wi-Fi -->
+                      <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px">
+                        <div class="switch-row" style="padding:0">
+                          <div>
+                            <div class="fw-700 text-sm">2. Require Store Wi-Fi</div>
+                            <div class="text-xs muted">Verify SSID/Router on APK &amp; Windows, Store IP on Web</div>
+                          </div>
+                          <label class="switch">
+                            <input id="guard-req-wifi" type="checkbox" ${guardCfg.requireWifi ? 'checked' : ''} />
+                            <span class="switch-slider"></span>
+                          </label>
+                        </div>
+
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                          <button type="button" class="btn btn-secondary btn-sm" id="btn-capture-wifi">📶 Capture Current Store Wi-Fi</button>
+                          <span id="guard-wifi-hint" class="text-xs muted">Connect device to Store Wi-Fi first</span>
+                        </div>
+
+                        <div class="field">
+                          <label>Allowed Wi-Fi Name(s) / SSID (comma separated)</label>
+                          <input id="guard-ssids" class="input" value="${escapeHtml(guardCfg.allowedWifiSsids)}" placeholder="e.g. 7Teen_WiFi, 7Teen_5G" />
+                        </div>
+
+                        <div class="form-grid-2" style="gap:8px">
+                          <div class="field">
+                            <label>Store Public IP (Web PWA)</label>
+                            <input id="guard-ips" class="input num" value="${escapeHtml(guardCfg.allowedPublicIps)}" placeholder="Auto-filled on capture" />
+                          </div>
+                          <div class="field">
+                            <label>Router BSSID / MAC (Optional)</label>
+                            <input id="guard-bssids" class="input num" value="${escapeHtml(guardCfg.allowedWifiBssids)}" placeholder="aa:bb:cc:dd:ee:ff" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div id="guard-test-output" class="text-xs" style="margin-top:10px"></div>
+                  `
+                  : `<div class="text-xs muted">Active rules are managed by Owner. Staff must satisfy enabled checks inside the Clock In / Out screen.</div>`
+              }
+            </div>
+
             <!-- Hours Summary + Filter Bar -->
             <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
               <div class="pill-tabs" style="padding-bottom:0">
@@ -394,6 +526,7 @@ export function renderStaffView(container) {
                     <th>${t('clockInCol')}</th>
                     <th>${t('clockOutCol')}</th>
                     <th>${t('durationCol')}</th>
+                    <th>Verified</th>
                     <th>Note</th>
                     <th style="text-align:right">${t('actions')}</th>
                   </tr>
@@ -401,13 +534,19 @@ export function renderStaffView(container) {
                 <tbody>
                   ${
                     filteredAtt.length === 0
-                      ? `<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted)">${t('noAttendanceLogs')}</td></tr>`
+                      ? `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--text-muted)">${t('noAttendanceLogs')}</td></tr>`
                       : filteredAtt
                           .map((rec) => {
                             const p = store.getPermissions(rec.role);
                             const mins = rec.clockOutAt
                               ? rec.durationMin || Math.max(1, Math.round((rec.clockOutAt - rec.clockInAt) / 60000))
                               : Math.max(0, Math.round((Date.now() - rec.clockInAt) / 60000));
+                            const verifyBadges = [
+                              rec.clockInVerify?.summary ? `<span class="badge badge-success" style="font-size:10.5px">In: ${escapeHtml(rec.clockInVerify.summary)}</span>` : '',
+                              rec.clockOutVerify?.summary ? `<span class="badge badge-primary" style="font-size:10.5px">Out: ${escapeHtml(rec.clockOutVerify.summary)}</span>` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ');
                             return `
                               <tr>
                                 <td class="fw-700">${escapeHtml(rec.staffName)}</td>
@@ -415,6 +554,7 @@ export function renderStaffView(container) {
                                 <td class="num">${formatDateTime(rec.clockInAt)}</td>
                                 <td class="num">${rec.clockOutAt ? formatDateTime(rec.clockOutAt) : `<span class="badge badge-success">${t('onDuty')}</span>`}</td>
                                 <td class="num fw-700">${formatDuration(mins)}</td>
+                                <td>${verifyBadges || '<span class="text-xs muted">PIN</span>'}</td>
                                 <td class="text-xs muted">${escapeHtml(rec.note || '—')}</td>
                                 <td style="text-align:right">
                                   ${
@@ -586,6 +726,128 @@ export function renderStaffView(container) {
   container.querySelector('#btn-export-att-csv')?.addEventListener('click', () => {
     downloadTimesheetCsv(filteredAtt);
     showToast('Timesheet CSV downloaded', 'success');
+  });
+
+  // Owner Attendance Location & Store Wi-Fi Guard handlers
+  const readGuardFromDom = () => {
+    const latRaw = (document.getElementById('guard-lat')?.value || '').trim();
+    const lngRaw = (document.getElementById('guard-lng')?.value || '').trim();
+    return normalizeAttendanceGuard({
+      requireGps: Boolean(document.getElementById('guard-req-gps')?.checked),
+      storeLat: latRaw !== '' ? parseFloat(latRaw) : null,
+      storeLng: lngRaw !== '' ? parseFloat(lngRaw) : null,
+      maxDistanceMeters: Math.max(5, parseInt(document.getElementById('guard-radius')?.value, 10) || 10),
+      allowAccuracyMargin: Boolean(document.getElementById('guard-acc-margin')?.checked),
+      requireWifi: Boolean(document.getElementById('guard-req-wifi')?.checked),
+      allowedWifiSsids: (document.getElementById('guard-ssids')?.value || '').trim(),
+      allowedPublicIps: (document.getElementById('guard-ips')?.value || '').trim(),
+      allowedWifiBssids: (document.getElementById('guard-bssids')?.value || '').trim().toLowerCase(),
+    });
+  };
+
+  container.querySelector('#btn-capture-gps')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-capture-gps');
+    const hint = document.getElementById('guard-gps-hint');
+    if (btn) btn.disabled = true;
+    if (hint) hint.textContent = 'Reading GPS coordinates...';
+    const res = await fetchCurrentLocation();
+    if (btn) btn.disabled = false;
+    if (!res.ok) {
+      if (hint) hint.textContent = res.error || 'Could not read GPS';
+      return showToast(res.error || 'GPS unavailable', 'error');
+    }
+    const latEl = document.getElementById('guard-lat');
+    const lngEl = document.getElementById('guard-lng');
+    if (latEl) latEl.value = res.lat.toFixed(6);
+    if (lngEl) lngEl.value = res.lng.toFixed(6);
+    if (hint) hint.textContent = `Captured: ${res.lat.toFixed(6)}, ${res.lng.toFixed(6)} (±${res.accuracy}m)`;
+    showToast(`Store GPS captured (±${res.accuracy}m)! Tap Save Guard Rules.`, 'success');
+  });
+
+  container.querySelector('#btn-capture-wifi')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-capture-wifi');
+    const hint = document.getElementById('guard-wifi-hint');
+    if (btn) btn.disabled = true;
+    if (hint) hint.textContent = 'Detecting Wi-Fi & Store IP...';
+    const net = await fetchCurrentNetworkInfo();
+    if (btn) btn.disabled = false;
+
+    const ssidEl = document.getElementById('guard-ssids');
+    const ipEl = document.getElementById('guard-ips');
+    const bssidEl = document.getElementById('guard-bssids');
+    const parts = [];
+
+    if (net.ssid && ssidEl) {
+      const existing = ssidEl.value
+        .split(/[,;\n]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (!existing.some((x) => x.toLowerCase() === net.ssid.toLowerCase())) {
+        existing.push(net.ssid);
+      }
+      ssidEl.value = existing.join(', ');
+      parts.push(`SSID: ${net.ssid}`);
+    }
+    if (net.publicIp && ipEl) {
+      const existingIps = ipEl.value
+        .split(/[,;\n]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (!existingIps.includes(net.publicIp)) {
+        existingIps.push(net.publicIp);
+      }
+      ipEl.value = existingIps.join(', ');
+      parts.push(`Store IP: ${net.publicIp}`);
+    }
+    if (net.bssid && bssidEl && !bssidEl.value.trim()) {
+      bssidEl.value = net.bssid;
+      parts.push(`Router: ${net.bssid}`);
+    }
+
+    if (parts.length === 0) {
+      if (hint) hint.textContent = 'Could not auto-detect Wi-Fi. Type SSID manually or check internet.';
+      showToast('Could not auto-detect Wi-Fi/IP. Make sure Wi-Fi is connected.', 'warning');
+    } else {
+      if (hint) hint.textContent = `Detected ${parts.join(' · ')}`;
+      showToast(`Captured Store Wi-Fi (${parts.join(', ')})! Tap Save Guard Rules.`, 'success');
+    }
+  });
+
+  container.querySelector('#btn-guard-test')?.addEventListener('click', async () => {
+    const out = document.getElementById('guard-test-output');
+    const btn = document.getElementById('btn-guard-test');
+    const draft = readGuardFromDom();
+    if (!draft.requireGps && !draft.requireWifi) {
+      if (out) {
+        out.innerHTML = `<div style="padding:8px 10px;border-radius:8px;background:var(--warning-soft);color:var(--warning);font-weight:600">Enable GPS or Store Wi-Fi toggle above first, then tap Test Check Now.</div>`;
+      }
+      return;
+    }
+    if (btn) btn.disabled = true;
+    if (out) out.innerHTML = `<div class="muted">Running live GPS &amp; Wi-Fi check...</div>`;
+    const res = await verifyAttendanceConditions(draft);
+    if (btn) btn.disabled = false;
+    if (out) {
+      out.innerHTML = `
+        <div style="padding:9px 12px;border-radius:10px;background:${res.ok ? 'var(--success-soft)' : 'var(--danger-soft)'};border:1px solid ${res.ok ? '#86efac' : '#fca5a5'};color:${res.ok ? 'var(--success)' : 'var(--danger)'};font-weight:600;display:flex;flex-direction:column;gap:4px">
+          <div>${res.ok ? '✅ ALL CHECKS PASSED — Staff can Clock In / Out!' : '❌ BLOCKED — Staff cannot Clock In / Out with current location/Wi-Fi:'}</div>
+          ${draft.requireGps ? `<div>${res.gps.ok ? '✅' : '❌'} GPS: ${escapeHtml(res.gps.label)}</div>` : ''}
+          ${draft.requireWifi ? `<div>${res.wifi.ok ? '✅' : '❌'} Wi-Fi: ${escapeHtml(res.wifi.label)}</div>` : ''}
+        </div>
+      `;
+    }
+  });
+
+  container.querySelector('#btn-guard-save')?.addEventListener('click', () => {
+    const draft = readGuardFromDom();
+    if (draft.requireGps && (!Number.isFinite(draft.storeLat) || !Number.isFinite(draft.storeLng))) {
+      return showToast('Capture or enter Store Latitude & Longitude before turning on GPS check.', 'warning');
+    }
+    if (draft.requireWifi && !draft.allowedWifiSsids && !draft.allowedPublicIps && !draft.allowedWifiBssids) {
+      return showToast('Capture or enter your Store Wi-Fi name (SSID) or Public IP before turning on Wi-Fi check.', 'warning');
+    }
+    store.updateAttendanceGuard(draft);
+    showToast('Attendance Location & Store Wi-Fi rules saved & synced!', 'success');
   });
 
   container.querySelectorAll('[data-role-perm]').forEach((chk) => {

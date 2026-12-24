@@ -10,6 +10,7 @@ import {
   notifyTelegramVoid,
 } from '../utils/telegram.js';
 import { createDefaultFeatures, isFeatureEnabled, PLAN_PRESETS } from './entitlements.js';
+import { normalizeAttendanceGuard } from '../utils/attendanceGuard.js';
 
 const STORAGE_KEY = '7teenpos_state_v1';
 export const DISPLAY_LIVE_KEY = '7teenpos_display_live_v1';
@@ -194,6 +195,7 @@ class PosStore {
     if (!Array.isArray(obj.shiftHistory)) obj.shiftHistory = [];
     if (!Array.isArray(obj.loyaltyMembers)) obj.loyaltyMembers = [];
     if (!obj.settings.loyaltyTarget) obj.settings.loyaltyTarget = 10;
+    obj.settings.attendanceGuard = normalizeAttendanceGuard(obj.settings.attendanceGuard);
     return obj;
   }
 
@@ -890,12 +892,21 @@ class PosStore {
     this.emit();
   }
 
+  updateAttendanceGuard(partial) {
+    const next = normalizeAttendanceGuard({
+      ...(this.state.settings.attendanceGuard || {}),
+      ...(partial || {}),
+    });
+    this.updateSettings({ attendanceGuard: next });
+    return next;
+  }
+
   // PIN-Verified Staff Attendance (Clock In / Clock Out)
   getOpenAttendance(staffId) {
     return (this.state.attendance || []).find((a) => a.staffId === staffId && !a.clockOutAt) || null;
   }
 
-  clockInOutByPin(pin, note = '') {
+  clockInOutByPin(pin, note = '', verification = null) {
     const cleanPin = String(pin || '').trim();
     const staff = this.state.staff.find((s) => s.pin === cleanPin);
     if (!staff) return { ok: false, error: 'Invalid staff PIN.' };
@@ -915,6 +926,8 @@ class PosStore {
         clockOutAt: null,
         durationMin: 0,
         note: cleanNote,
+        clockInVerify: verification || null,
+        clockOutVerify: null,
       };
       this.state.attendance.unshift(record);
       this.state.attendance = this.state.attendance.slice(0, 500);
@@ -926,6 +939,7 @@ class PosStore {
     } else {
       openRec.clockOutAt = now;
       openRec.durationMin = Math.max(1, Math.round((now - openRec.clockInAt) / 60000));
+      if (verification) openRec.clockOutVerify = verification;
       if (cleanNote) {
         openRec.note = openRec.note ? `${openRec.note} · ${cleanNote}` : cleanNote;
       }

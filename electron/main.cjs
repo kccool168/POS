@@ -80,6 +80,34 @@ ipcMain.handle('desktop:open-external', async (_evt, url) => {
   return { ok: false, error: 'Only HTTPS URLs are allowed.' };
 });
 
+// ---------- IPC: Store Wi-Fi SSID / BSSID Check (Windows netsh) ----------
+
+ipcMain.handle('desktop:get-wifi-info', async () => {
+  if (process.platform !== 'win32') {
+    return { ok: false, isWifi: false, ssid: '', bssid: '', error: 'Non-Windows desktop' };
+  }
+  const { execFile } = require('child_process');
+  return new Promise((resolve) => {
+    execFile('netsh', ['wlan', 'show', 'interfaces'], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+      if (err || !stdout) {
+        return resolve({ ok: false, isWifi: false, ssid: '', bssid: '', error: err?.message || 'No Wi-Fi adapter' });
+      }
+      const stateMatch = stdout.match(/^\s*State\s*:\s*(.+)$/im);
+      const ssidMatch = stdout.match(/^\s*SSID\s*:\s*(.+)$/im);
+      const bssidMatch = stdout.match(/^\s*BSSID\s*:\s*([0-9a-f:.-]+)$/im);
+      const isConnected = Boolean(stateMatch && /connected/i.test(stateMatch[1]) && !/disconnected/i.test(stateMatch[1]));
+      const ssid = ssidMatch ? ssidMatch[1].trim() : '';
+      const bssid = bssidMatch ? bssidMatch[1].trim().toLowerCase() : '';
+      resolve({
+        ok: true,
+        isWifi: isConnected && Boolean(ssid),
+        ssid: isConnected ? ssid : '',
+        bssid: isConnected ? bssid : '',
+      });
+    });
+  });
+});
+
 // ---------- IPC: Silent Windows USB / Driver Thermal Printing ----------
 
 ipcMain.handle('desktop:list-printers', async () => {

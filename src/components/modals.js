@@ -14,6 +14,7 @@ import { icon } from '../utils/icons.js';
 import { buildTableQrUrl, renderQrInto, resolvePaymentQr } from '../utils/qr.js';
 import { cloudSync } from '../data/supabaseSync.js';
 import { loadPrinterConfig, printViaConfiguredPrinter } from '../utils/printer.js';
+import { normalizeAttendanceGuard, verifyAttendanceConditions } from '../utils/attendanceGuard.js';
 
 const modalRoot = () => document.getElementById('modal-root');
 const toastRoot = () => document.getElementById('toast-root');
@@ -941,10 +942,14 @@ export function openStaffEditorModal(existing = null) {
   );
 }
 
-// 5c. Touch-Friendly PIN Staff Attendance Clock-In / Clock-Out Modal
+// 5c. Touch-Friendly PIN Staff Attendance Clock-In / Clock-Out Modal (with GPS Geofence + Store Wi-Fi Guard)
 export function openClockInOutModal() {
   const t = createTranslator(store.state.lang);
+  const guard = normalizeAttendanceGuard(store.state.settings.attendanceGuard);
+  const guardActive = guard.requireGps || guard.requireWifi;
   let pinVal = '';
+  let lastVerify = null;
+  let checking = false;
 
   openModal(
     `
@@ -956,6 +961,19 @@ export function openClockInOutModal() {
         <button class="btn btn-ghost btn-icon" data-close-modal>${icon('x')}</button>
       </div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+        ${
+          guardActive
+            ? `
+              <div id="att-guard-box" style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span class="text-xs fw-700" style="color:var(--text-primary)">Store Attendance Check</span>
+                  <button type="button" class="btn btn-ghost btn-sm" id="att-recheck-btn" style="padding:3px 8px;font-size:11.5px">${icon('refresh', 12)} Recheck</button>
+                </div>
+                <div id="att-guard-status" class="text-xs muted">Checking GPS &amp; Store Wi-Fi...</div>
+              </div>
+            `
+            : ''
+        }
         <input id="att-pin-input" class="input num" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autocomplete="off" style="font-size:24px;letter-spacing:0.4em;text-align:center;font-weight:800;padding:12px" />
         <div class="pin-keypad">
           ${['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫']
@@ -978,6 +996,55 @@ export function openClockInOutModal() {
       onMount(root) {
         const input = document.getElementById('att-pin-input');
         const errEl = document.getElementById('att-error');
+        const statusEl = document.getElementById('att-guard-status');
+        const boxEl = document.getElementById('att-guard-box');
+        const submitBtn = document.getElementById('att-submit-btn');
+
+        const renderGuardStatus = (res) => {
+          if (!statusEl || !boxEl) return;
+          if (!res) {
+            statusEl.innerHTML = `<span class="muted">Checking GPS &amp; Store Wi-Fi...</span>`;
+            return;
+          }
+          const rows = [];
+          if (guard.requireGps) {
+            rows.push(
+              `<div style="display:flex;align-items:center;gap:6px;color:${res.gps.ok ? 'var(--success)' : 'var(--danger)'};font-weight:600">
+                <span>${res.gps.ok ? '✅' : '❌'}</span>
+                <span>GPS: ${escapeHtml(res.gps.label)}</span>
+              </div>`
+            );
+          }
+          if (guard.requireWifi) {
+            rows.push(
+              `<div style="display:flex;align-items:center;gap:6px;color:${res.wifi.ok ? 'var(--success)' : 'var(--danger)'};font-weight:600">
+                <span>${res.wifi.ok ? '✅' : '❌'}</span>
+                <span>Wi-Fi: ${escapeHtml(res.wifi.label)}</span>
+              </div>`
+            );
+          }
+          statusEl.innerHTML = rows.join('');
+          boxEl.style.borderColor = res.ok ? '#86efac' : '#fca5a5';
+          boxEl.style.background = res.ok ? 'var(--success-soft)' : 'var(--danger-soft)';
+        };
+
+        const runGuardCheck = async () => {
+          if (!guardActive) return { ok: true, audit: null };
+          checking = true;
+          if (statusEl) statusEl.innerHTML = `<span class="muted">Verifying GPS &amp; Store Wi-Fi...</span>`;
+          const res = await verifyAttendanceConditions(guard);
+          checking = false;
+          lastVerify = { res, at: Date.now() };
+          renderGuardStatus(res);
+          return res;
+        };
+
+        if (guardActive) {
+          runGuardCheck();
+          document.getElementById('att-recheck-btn')?.addEventListener('click', () => {
+            if (!checking) runGuardCheck();
+          });
+        }
 
         const syncInput = () => {
           if (input) input.value = pinVal;
@@ -999,9 +1066,28 @@ export function openClockInOutModal() {
           });
         });
 
-        const submit = () => {
+        const submit = async () => {
+          if (!pinVal.trim()) {
+            if (errEl) errEl.textContent = t('wrongPin');
+            return;
+          }
+
+          let verifyAudit = null;
+          if (guardActive) {
+            if (submitBtn) submitBtn.disabled = true;
+            // Reuse a passing check from the last 20s; otherwise re-verify live before accepting clock-in/out
+            const isFreshPass = lastVerify && lastVerify.res?.ok && Date.now() - lastVerify.at < 20000;
+            const check = isFreshPass ? lastVerify.res : await runGuardCheck();
+            if (submitBtn) submitBtn.disabled = false;
+            if (!check.ok) {
+              if (errEl) errEl.textContent = check.errors[0] || 'Location / Store Wi-Fi check failed.';
+              return;
+            }
+            verifyAudit = check.audit;
+          }
+
           const note = (document.getElementById('att-note-input')?.value || '').trim();
-          const res = store.clockInOutByPin(pinVal, note);
+          const res = store.clockInOutByPin(pinVal, note, verifyAudit);
           if (!res.ok) {
             if (errEl) errEl.textContent = res.error || t('wrongPin');
             pinVal = '';
@@ -1018,7 +1104,7 @@ export function openClockInOutModal() {
           }
         };
 
-        document.getElementById('att-submit-btn')?.addEventListener('click', submit);
+        submitBtn?.addEventListener('click', submit);
         input?.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') submit();
         });

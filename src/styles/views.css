@@ -423,3 +423,240 @@
   width: 96px;
   height: 96px;
 }
+
+/* Drink Cup Sticker Labels Stack */
+.cup-labels-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+.cup-label-slip {
+  border-style: dashed;
+  border-width: 1.5px;
+  padding: 12px !important;
+  page-break-after: always;
+}
+
+/* Customer-Facing Counter Screen & Live Queue (#display) */
+.cfd-shell {
+  min-height: 100vh;
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+}
+.cfd-topbar {
+  background: linear-gradient(135deg, #1371B8 0%, #0C5E9C 100%);
+  color: #fff;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-sm);
+}
+.cfd-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cfd-logo {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 2.5px solid #F8F3E7;
+  object-fit: cover;
+}
+.cfd-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.cfd-sub {
+  font-size: 12px;
+  opacity: 0.9;
+}
+.cfd-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cfd-clock {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.16);
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+}
+.cfd-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 18px;
+  padding: 18px 20px;
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+}
+.cfd-queue-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.cfd-queue-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.cfd-queue-head {
+  padding: 13px 18px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cfd-queue-card.ready .cfd-queue-head {
+  background: var(--success);
+  color: #fff;
+}
+.cfd-queue-card.preparing .cfd-queue-head {
+  background: var(--primary);
+  color: #fff;
+}
+.cfd-queue-count {
+  background: rgba(255, 255, 255, 0.22);
+  padding: 2px 10px;
+  border-radius: 99px;
+  font-size: 14px;
+}
+.cfd-ticket-grid {
+  padding: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 12px;
+}
+.cfd-ticket {
+  border-radius: var(--radius-md);
+  padding: 14px 10px;
+  text-align: center;
+  border: 2px solid transparent;
+}
+.cfd-ticket.ready {
+  background: var(--success-soft);
+  border-color: #86EFAC;
+  color: var(--success);
+}
+.cfd-ticket.preparing {
+  background: var(--primary-soft);
+  border-color: var(--primary-ring);
+  color: var(--primary-text);
+}
+.cfd-ticket-no {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.cfd-ticket-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-top: 4px;
+  opacity: 0.85;
+}
+.cfd-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: var(--text-muted);
+  padding: 28px 10px;
+  font-weight: 600;
+}
+.cfd-pay-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cfd-live-cart,
+.cfd-welcome-banner {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+.cfd-welcome-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.cfd-cart-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+.cfd-cart-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px dashed var(--border-subtle);
+  font-size: 13.5px;
+}
+.cfd-total-box {
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-ring);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.cfd-total-usd {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 800;
+  color: var(--primary);
+  line-height: 1.1;
+}
+.cfd-total-khr {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--primary-text);
+}
+.cfd-qr-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--primary-ring);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+.cfd-qr-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+@media (max-width: 900px) {
+  .cfd-grid {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+}

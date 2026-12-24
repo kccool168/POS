@@ -11,7 +11,7 @@ import {
   roundKhr,
 } from '../utils/format.js';
 import { icon } from '../utils/icons.js';
-import { buildDemoKhqrPayload, buildTableQrUrl, renderQrInto } from '../utils/qr.js';
+import { buildTableQrUrl, renderQrInto, resolvePaymentQr } from '../utils/qr.js';
 import { cloudSync } from '../data/supabaseSync.js';
 import { loadPrinterConfig, printViaConfiguredPrinter } from '../utils/printer.js';
 
@@ -38,9 +38,13 @@ export function closeModal() {
   if (root) root.innerHTML = '';
 }
 
-function openModal(html, { size = '', onMount } = {}) {
+function openModal(html, { size = '', onMount, onClose } = {}) {
   const root = modalRoot();
   if (!root) return;
+  const doClose = () => {
+    closeModal();
+    if (onClose) onClose();
+  };
   root.innerHTML = `
     <div class="modal-backdrop" data-modal-backdrop>
       <div class="modal-dialog ${size}" role="dialog" aria-modal="true">
@@ -49,25 +53,37 @@ function openModal(html, { size = '', onMount } = {}) {
     </div>
   `;
   root.querySelector('[data-modal-backdrop]').addEventListener('click', (e) => {
-    if (e.target.hasAttribute('data-modal-backdrop')) closeModal();
+    if (e.target.hasAttribute('data-modal-backdrop')) doClose();
   });
   root.querySelectorAll('[data-close-modal]').forEach((btn) => {
-    btn.addEventListener('click', closeModal);
+    btn.addEventListener('click', doClose);
   });
-  if (onMount) onMount(root);
+  if (onMount) onMount(root, doClose);
 }
 
-// 1. Modifier Picker Modal
-export function openModifierModal(item, onAdd) {
+// 1. Modifier Picker Modal (supports both adding new items and editing existing cart lines)
+export function openModifierModal(item, onAdd, initial = null) {
   const lang = store.state.lang;
   const t = createTranslator(lang);
   const selections = {};
+  const existingMods = Array.isArray(initial?.mods) ? initial.mods : [];
   (item.modifierGroups || []).forEach((g) => {
-    if (g.options.length) selections[g.id] = g.options[0];
+    if (!g.options.length) return;
+    // Match previously selected modifier label if editing a cart line
+    const matched = g.options.find(
+      (opt) =>
+        existingMods.includes(getLocalized(opt.label, lang)) ||
+        existingMods.includes(opt.label?.en) ||
+        existingMods.includes(opt.label?.km) ||
+        existingMods.includes(opt.label?.zh)
+    );
+    selections[g.id] = matched || g.options[0];
   });
 
   const calcDelta = () =>
     Object.values(selections).reduce((s, opt) => s + (opt?.delta || 0), 0);
+
+  const isEditing = Boolean(initial);
 
   const renderBody = () => `
     <div class="modal-header">
@@ -102,13 +118,13 @@ export function openModifierModal(item, onAdd) {
         .join('')}
       <div class="field" style="margin-top:8px">
         <label>${t('notePlaceholder')}</label>
-        <input id="mod-note-input" class="input" type="text" placeholder="${escapeHtml(t('notePlaceholder'))}" />
+        <input id="mod-note-input" class="input" type="text" value="${escapeHtml(initial?.note || '')}" placeholder="${escapeHtml(t('notePlaceholder'))}" />
       </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
       <button class="btn btn-primary" id="mod-confirm-btn">
-        ${icon('plus', 16)} ${t('addToOrder')} · <span class="num" id="mod-price-preview">${formatUsd(item.price + calcDelta())}</span>
+        ${isEditing ? icon('check', 16) : icon('plus', 16)} ${isEditing ? t('save') : t('addToOrder')} · <span class="num" id="mod-price-preview">${formatUsd(item.price + calcDelta())}</span>
       </button>
     </div>
   `;
@@ -143,7 +159,7 @@ export function openModifierModal(item, onAdd) {
   });
 }
 
-// 2. Dual-Currency Checkout Modal (Cash USD + KHR split, KHQR, ABA Pay, Card)
+// 2. Dual-Currency Checkout Modal (Cash USD + KHR split, Real Zero-Fee ABA Pay / KHQR, Card)
 export function openCheckoutModal({ totalUsd, orderNoPreview, initialMethod = 'cash', onComplete }) {
   const lang = store.state.lang;
   const t = createTranslator(lang);
@@ -160,9 +176,28 @@ export function openCheckoutModal({ totalUsd, orderNoPreview, initialMethod = 'c
     return { receivedUsdEquiv, diffUsd };
   };
 
+  const syncDisplayCheckout = () => {
+    store.broadcastCustomerDisplay({
+      checkoutActive: true,
+      checkoutMethod: method,
+      checkoutTotalUsd: totalUsd,
+      orderNo: orderNoPreview || String(store.state.nextOrderSeq),
+    });
+  };
+
   const renderInner = () => {
     const { diffUsd } = computePayment();
     const isCashOk = diffUsd >= -0.005;
+    const qrInfo =
+      method === 'khqr' || method === 'aba'
+        ? resolvePaymentQr({
+            settings: store.state.settings,
+            provider: method,
+            amountUsd: totalUsd,
+            orderNo: orderNoPreview || 'NEW',
+          })
+        : null;
+
     return `
       <div class="modal-header">
         <h2>${t('checkoutTitle')}</h2>
@@ -232,20 +267,39 @@ export function openCheckoutModal({ totalUsd, orderNoPreview, initialMethod = 'c
               ? `
                 <div class="khqr-card">
                   <div class="khqr-header ${method === 'aba' ? 'aba' : ''}">
-                    <span>${method === 'aba' ? 'ABA PAY' : 'KHQR'}</span>
-                    <span style="font-size:11px;opacity:0.9">BAKONG</span>
+                    <span>${method === 'aba' ? 'ABA PAY · KHQR' : 'KHQR'}</span>
+                    <span style="font-size:11px;opacity:0.95">${qrInfo?.isReal ? 'LIVE · $0 FEE' : 'DEMO'}</span>
                   </div>
                   <div class="khqr-meta">
-                    <div class="text-xs muted">${escapeHtml(store.state.settings.storeName)}</div>
+                    <div class="text-xs muted">${escapeHtml(qrInfo?.merchantName || store.state.settings.storeName)}</div>
                     <div class="fw-700 num" style="font-size:20px;margin-top:2px">${formatUsd(totalUsd)}</div>
                     <div class="text-xs subtle num">${formatKhr(totalKhr)}</div>
                   </div>
                   <div class="khqr-qr-box">
-                    <div id="checkout-qr-target" style="width:158px;height:158px;display:flex;align-items:center;justify-content:center"></div>
-                    <div class="text-xs muted" style="text-align:center">${t('scanToPay')}</div>
+                    ${
+                      qrInfo?.mode === 'static-image'
+                        ? `<img src="${escapeHtml(qrInfo.imageDataUrl)}" alt="Real ABA KHQR" style="width:185px;max-height:210px;object-fit:contain;border-radius:10px" />`
+                        : `<div id="checkout-qr-target" style="width:166px;height:166px;display:flex;align-items:center;justify-content:center"></div>`
+                    }
+                    <div class="text-xs" style="text-align:center;font-weight:600;color:${qrInfo?.isReal ? 'var(--success)' : 'var(--text-muted)'}">
+                      ${
+                        qrInfo?.mode === 'dynamic-emv'
+                          ? `Auto-fills ${escapeHtml(qrInfo.amountLabel)} in ABA / Bakong app`
+                          : qrInfo?.mode === 'static-image'
+                          ? `Scan & enter ${formatUsd(totalUsd)} in ABA / Bakong app`
+                          : t('scanToPay')
+                      }
+                    </div>
                   </div>
                 </div>
-                <p class="text-xs muted" style="text-align:center;margin-top:10px">${t('khqrHint')}</p>
+                ${
+                  !qrInfo?.isReal
+                    ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:8px">
+                         <p class="text-xs muted" style="text-align:center">${t('khqrHint')}</p>
+                         <button type="button" class="btn btn-secondary btn-sm" id="btn-goto-khqr-setup">${icon('settings', 13)} Upload My Real ABA / KHQR</button>
+                       </div>`
+                    : `<p class="text-xs muted" style="text-align:center;margin-top:8px">Check ABA Mobile notification / sound alert, then tap Complete Payment.</p>`
+                }
               `
               : `
                 <div class="card card-pad" style="text-align:center;background:var(--bg-subtle)">
@@ -266,27 +320,36 @@ export function openCheckoutModal({ totalUsd, orderNoPreview, initialMethod = 'c
     `;
   };
 
-  const bindDynamic = (root) => {
+  const bindDynamic = (root, doClose) => {
+    syncDisplayCheckout();
+
     root.querySelectorAll('[data-pay-method]').forEach((btn) => {
       btn.addEventListener('click', () => {
         method = btn.dataset.payMethod;
         const dialog = root.querySelector('.modal-dialog');
         dialog.innerHTML = renderInner();
-        root.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
-        bindDynamic(root);
+        root.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', doClose));
+        bindDynamic(root, doClose);
       });
     });
 
     if (method === 'khqr' || method === 'aba') {
       const target = document.getElementById('checkout-qr-target');
-      const payload = buildDemoKhqrPayload({
-        merchantName: store.state.settings.storeName,
-        accountId: method === 'aba' ? store.state.settings.abaMerchant : store.state.settings.bakongId,
-        amountUsd: totalUsd,
-        orderNo: orderNoPreview || 'NEW',
-        provider: method,
+      if (target) {
+        const qrInfo = resolvePaymentQr({
+          settings: store.state.settings,
+          provider: method,
+          amountUsd: totalUsd,
+          orderNo: orderNoPreview || 'NEW',
+        });
+        if (qrInfo.payload) {
+          renderQrInto(target, qrInfo.payload, { dark: method === 'aba' ? '#00425c' : '#111111' });
+        }
+      }
+      document.getElementById('btn-goto-khqr-setup')?.addEventListener('click', () => {
+        doClose();
+        store.setRoute('settings');
       });
-      renderQrInto(target, payload, { dark: method === 'aba' ? '#00425c' : '#111111' });
     }
 
     const updateCashUi = () => {
@@ -349,19 +412,68 @@ export function openCheckoutModal({ totalUsd, orderNoPreview, initialMethod = 'c
         changeUsd: method === 'cash' ? Math.max(0, diffUsd) : 0,
       };
       closeModal();
+      store.broadcastCustomerDisplay({ checkoutActive: false, checkoutMethod: null });
       onComplete(paymentPayload);
     });
   };
 
-  openModal(renderInner(), { onMount: bindDynamic });
+  openModal(renderInner(), {
+    onMount: bindDynamic,
+    onClose: () => store.broadcastCustomerDisplay({ checkoutActive: false, checkoutMethod: null }),
+  });
 }
 
-// 3. Printable 80mm Thermal Receipt / Kitchen Ticket Modal
+// 3. Printable 80mm Thermal Receipt / Kitchen Ticket / Drink Cup Labels Modal
 export function buildReceiptHtml(order, mode = 'customer') {
   const lang = store.state.lang;
   const t = createTranslator(lang);
   const s = store.state.settings;
   const rate = Number(s.exchangeRate) || 4100;
+
+  if (mode === 'labels') {
+    // Expand each drink / item quantity into individual Drink Cup Sticker Labels
+    const stickers = [];
+    (order.items || []).forEach((it) => {
+      const qty = Math.max(1, Number(it.qty) || 1);
+      for (let i = 0; i < qty; i++) {
+        stickers.push(it);
+      }
+    });
+    const totalCups = stickers.length;
+    return `
+      <div class="cup-labels-stack">
+        ${stickers
+          .map(
+            (it, idx) => `
+            <div class="receipt-paper cup-label-slip">
+              <div class="receipt-row" style="font-weight:800;font-size:13px;border-bottom:1.5px solid #111;padding-bottom:4px;margin-bottom:5px">
+                <span>${escapeHtml(s.storeName)}</span>
+                <span class="num">#${escapeHtml(order.orderNo)} (${idx + 1}/${totalCups})</span>
+              </div>
+              <div style="font-size:15px;font-weight:800;line-height:1.25;margin-bottom:4px">
+                ${escapeHtml(getLocalized(it.name, lang))}
+              </div>
+              ${
+                it.mods?.length
+                  ? `<div style="font-size:12px;font-weight:700;margin-bottom:3px">${escapeHtml(it.mods.join(' · '))}</div>`
+                  : ''
+              }
+              ${
+                it.note
+                  ? `<div style="font-size:11.5px;font-weight:700;border:1px dashed #111;padding:2px 4px;margin-bottom:3px">* ${escapeHtml(it.note)}</div>`
+                  : ''
+              }
+              <div class="receipt-row" style="font-size:10.5px;border-top:1px dashed #333;padding-top:4px;margin-top:4px">
+                <span>${escapeHtml(t(order.orderType))}${order.tableCode ? ` · ${escapeHtml(order.tableCode)}` : ''}</span>
+                <span>${formatDateTime(order.createdAt)}</span>
+              </div>
+            </div>
+          `
+          )
+          .join('')}
+      </div>
+    `;
+  }
 
   if (mode === 'kitchen') {
     return `
@@ -462,11 +574,12 @@ export function openReceiptModal(order, initialMode = 'customer', { autoPrint = 
 
   const render = () => `
     <div class="modal-header">
-      <div style="display:flex;align-items:center;gap:10px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <h2>#${escapeHtml(order.orderNo)}</h2>
         <div class="lang-switch">
           <button type="button" class="lang-btn ${mode === 'customer' ? 'active' : ''}" data-rec-mode="customer">${t('printReceipt')}</button>
           <button type="button" class="lang-btn ${mode === 'kitchen' ? 'active' : ''}" data-rec-mode="kitchen">${t('printKitchen')}</button>
+          <button type="button" class="lang-btn ${mode === 'labels' ? 'active' : ''}" data-rec-mode="labels">${t('cupLabels')}</button>
         </div>
       </div>
       <button class="btn btn-ghost btn-icon" data-close-modal aria-label="${t('close')}">${icon('x')}</button>
@@ -483,7 +596,17 @@ export function openReceiptModal(order, initialMode = 'customer', { autoPrint = 
   const syncQrAndPrint = () => {
     const slot = document.getElementById('receipt-qr-slot');
     if (slot) {
-      renderQrInto(slot, `7TEENPOS:${order.orderNo}:${order.total.toFixed(2)}`);
+      const qrInfo = resolvePaymentQr({
+        settings: store.state.settings,
+        provider: 'khqr',
+        amountUsd: order.total,
+        orderNo: order.orderNo,
+      });
+      const payload =
+        qrInfo.mode === 'dynamic-emv' && qrInfo.payload
+          ? qrInfo.payload
+          : `7TEENPOS:${order.orderNo}:${order.total.toFixed(2)}`;
+      renderQrInto(slot, payload);
     }
   };
 
@@ -528,6 +651,69 @@ export function openReceiptModal(order, initialMode = 'customer', { autoPrint = 
       }
     },
   });
+}
+
+// 3b. Void Order Modal with Reason Audit + Telegram Alert
+export function openVoidOrderModal(order) {
+  const t = createTranslator(store.state.lang);
+  const quickReasons = [
+    'Customer changed mind',
+    'Wrong drink / item entered',
+    'Duplicate order',
+    'Staff test order',
+  ];
+  let selectedReason = quickReasons[0];
+
+  openModal(
+    `
+    <div class="modal-header">
+      <div>
+        <h2>${t('voidOrder')} #${escapeHtml(order.orderNo)}</h2>
+        <div class="text-xs muted num">${formatUsd(order.total)} · ${escapeHtml(order.cashierName || '')}</div>
+      </div>
+      <button class="btn btn-ghost btn-icon" data-close-modal aria-label="${t('close')}">${icon('x')}</button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+      <div class="mod-options">
+        ${quickReasons
+          .map(
+            (r, i) => `<button type="button" class="mod-chip ${i === 0 ? 'active' : ''}" data-void-reason="${escapeHtml(r)}">${escapeHtml(r)}</button>`
+          )
+          .join('')}
+      </div>
+      <div class="field">
+        <label>${t('voidReasonLabel')}</label>
+        <input id="void-reason-input" class="input" value="${escapeHtml(selectedReason)}" placeholder="${escapeHtml(t('voidReasonPlaceholder'))}" />
+      </div>
+      <div class="text-xs muted">Voided orders are logged with staff name and sent to Telegram if owner alerts are enabled.</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
+      <button class="btn btn-danger" id="confirm-void-btn">${icon('trash', 15)} ${t('confirmVoid')}</button>
+    </div>
+  `,
+    {
+      size: 'sm',
+      onMount(root) {
+        const input = document.getElementById('void-reason-input');
+        root.querySelectorAll('[data-void-reason]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedReason = btn.dataset.voidReason;
+            if (input) input.value = selectedReason;
+            root.querySelectorAll('[data-void-reason]').forEach((b) =>
+              b.classList.toggle('active', b === btn)
+            );
+          });
+        });
+        document.getElementById('confirm-void-btn')?.addEventListener('click', () => {
+          const reason = (input?.value || selectedReason || '').trim();
+          store.voidOrder(order.id, reason);
+          closeModal();
+          showToast(`${t('voided')} #${order.orderNo}`, 'warning');
+        });
+      },
+    }
+  );
 }
 
 // 4. Table QR Code Preview Modal

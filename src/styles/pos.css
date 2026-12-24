@@ -419,6 +419,31 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.cart-line-editable {
+  cursor: pointer;
+}
+.cart-line-editable:hover {
+  border-color: var(--primary-ring);
+  background: var(--primary-soft);
+}
+.cart-edit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--primary-ring);
+  background: var(--bg-surface);
+  color: var(--primary-text);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.cart-edit-pill:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
 }
 .cart-line-top {
   display: flex;

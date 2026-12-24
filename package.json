@@ -1,6 +1,6 @@
 {
   "name": "7teenpos",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "7TeenPOS — Multilingual F&B POS for Windows PC, Web PWA & Android / Huawei MatePad",
   "private": true,
   "type": "module",
@@ -63,6 +63,7 @@
     "@capacitor/cli": "^8.3.0",
     "@capacitor/core": "^8.3.0",
     "@supabase/supabase-js": "^2.104.0",
+    "jsqr": "^1.4.0",
     "qrcode": "^1.5.4"
   }
 }

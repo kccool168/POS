@@ -308,7 +308,7 @@ export function renderPosView(container) {
               : ui.cart
                   .map(
                     (line) => `
-                    <div class="cart-line">
+                    <div class="cart-line cart-line-editable" data-edit-cart-line="${escapeHtml(line.key)}" title="${escapeHtml(t('editItemTip'))}">
                       <div class="cart-line-top">
                         <div style="min-width:0">
                           <div class="cart-line-name">${escapeHtml(getLocalized(line.name, lang))}</div>
@@ -318,7 +318,12 @@ export function renderPosView(container) {
                         <div class="cart-line-price num">${formatUsd(line.unitPrice * line.qty)}</div>
                       </div>
                       <div class="cart-line-bottom">
-                        <span class="text-xs subtle num">${formatUsd(line.unitPrice)} × ${line.qty}</span>
+                        <div style="display:flex;align-items:center;gap:6px">
+                          <span class="text-xs subtle num">${formatUsd(line.unitPrice)} × ${line.qty}</span>
+                          <button type="button" class="cart-edit-pill" data-edit-cart-btn="${escapeHtml(line.key)}">
+                            ${icon('edit', 11)} ${t('edit')}
+                          </button>
+                        </div>
                         <div class="qty-stepper">
                           <button type="button" data-qty-dec="${escapeHtml(line.key)}" aria-label="Decrease">−</button>
                           <span class="num">${line.qty}</span>
@@ -465,16 +470,51 @@ export function renderPosView(container) {
     store.emit();
   });
 
+  const openCartLineEditor = (lineKey) => {
+    const line = ui.cart.find((l) => l.key === lineKey);
+    if (!line) return;
+    const menuItem = state.menu.find((m) => m.id === line.itemId) || {
+      id: line.itemId,
+      name: line.name,
+      price: line.unitPrice,
+      modifierGroups: [],
+    };
+    openModifierModal(
+      menuItem,
+      (mods, delta, note) => {
+        store.updateCartLine(line.key, menuItem, mods, delta, note);
+      },
+      { mods: line.mods || [], note: line.note || '' }
+    );
+  };
+
+  container.querySelectorAll('[data-edit-cart-line]').forEach((row) => {
+    row.addEventListener('click', () => openCartLineEditor(row.dataset.editCartLine));
+  });
+  container.querySelectorAll('[data-edit-cart-btn]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openCartLineEditor(btn.dataset.editCartBtn);
+    });
+  });
+
   container.querySelectorAll('[data-qty-dec]').forEach((btn) => {
-    btn.addEventListener('click', () => store.updateCartQty(btn.dataset.qtyDec, -1));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      store.updateCartQty(btn.dataset.qtyDec, -1);
+    });
   });
   container.querySelectorAll('[data-qty-inc]').forEach((btn) => {
-    btn.addEventListener('click', () => store.updateCartQty(btn.dataset.qtyInc, 1));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      store.updateCartQty(btn.dataset.qtyInc, 1);
+    });
   });
 
   container.querySelectorAll('[data-disc]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.ui.discountPct = Number(btn.dataset.disc);
+      store.broadcastCustomerDisplay();
       store.emit();
     });
   });

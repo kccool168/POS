@@ -2,8 +2,18 @@
 import { createSeedState, ROLE_PERMISSIONS } from './seed.js';
 import { playChime } from '../utils/sound.js';
 import { cloudSync } from './supabaseSync.js';
+import { notifyTelegramDiscount, notifyTelegramLowStock, notifyTelegramVoid } from '../utils/telegram.js';
 
 const STORAGE_KEY = '7teenpos_state_v1';
+export const DISPLAY_LIVE_KEY = '7teenpos_display_live_v1';
+let displayChannel = null;
+try {
+  if (typeof BroadcastChannel !== 'undefined') {
+    displayChannel = new BroadcastChannel('7teenpos_display');
+  }
+} catch {
+  displayChannel = null;
+}
 
 class PosStore {
   constructor() {
@@ -12,7 +22,7 @@ class PosStore {
     this.remoteOrderCallbacks = new Set();
     // Ephemeral UI state (cart, filters, current view)
     this.ui = {
-      route: 'pos', // pos | tables | kitchen | inventory | menu | analytics | staff | settings | qrOrder
+      route: 'pos', // pos | orders | tables | kitchen | inventory | menu | analytics | staff | settings | qrOrder | display
       qrTableCode: 'T1',
       activeCategory: 'all',
       searchQuery: '',
@@ -23,6 +33,8 @@ class PosStore {
       kitchenStation: 'all',
       inventoryTab: 'ingredients',
       analyticsRange: '7d',
+      ordersFilter: 'all',
+      ordersSearch: '',
       mobileCartOpen: false,
       cloud: cloudSync.getInfo(),
     };
@@ -227,7 +239,9 @@ class PosStore {
     this.ui.mobileCartOpen = false;
     if (route === 'qrOrder' && extra.qrTableCode) {
       window.location.hash = `#order/${encodeURIComponent(extra.qrTableCode)}`;
-    } else if (window.location.hash.startsWith('#order/')) {
+    } else if (route === 'display') {
+      window.location.hash = '#display';
+    } else if (window.location.hash.startsWith('#order/') || window.location.hash === '#display') {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
     this.emit(false);
@@ -238,11 +252,36 @@ class PosStore {
     if (!target) return false;
     this.state.activeStaffId = target.id;
     const perms = this.getPermissions(target.role);
-    if (!perms.tabs.includes(this.ui.route) && this.ui.route !== 'qrOrder') {
+    if (!perms.tabs.includes(this.ui.route) && this.ui.route !== 'qrOrder' && this.ui.route !== 'display') {
       this.ui.route = perms.tabs[0] || 'pos';
     }
     this.emit();
     return true;
+  }
+
+  // Live broadcast of active cart / checkout QR to Customer-Facing Display (#display)
+  broadcastCustomerDisplay(extra = {}) {
+    const totals = this.getCartTotals();
+    const payload = {
+      ts: Date.now(),
+      storeName: this.state.settings.storeName,
+      exchangeRate: this.state.settings.exchangeRate,
+      orderNo: String(this.state.nextOrderSeq),
+      orderType: this.ui.orderType,
+      tableCode: this.ui.selectedTableCode,
+      cart: this.ui.cart,
+      discountPct: this.ui.discountPct,
+      totals,
+      checkoutActive: false,
+      checkoutMethod: null,
+      ...extra,
+    };
+    try {
+      localStorage.setItem(DISPLAY_LIVE_KEY, JSON.stringify(payload));
+      displayChannel?.postMessage(payload);
+    } catch {
+      // ignore storage/channel errors
+    }
   }
 
   // Cart Actions
@@ -264,6 +303,34 @@ class PosStore {
         done: false,
       });
     }
+    this.broadcastCustomerDisplay();
+    this.emit(false);
+  }
+
+  updateCartLine(oldKey, item, mods = [], extraDelta = 0, note = '') {
+    const idx = this.ui.cart.findIndex((l) => l.key === oldKey);
+    if (idx === -1) return;
+    const oldLine = this.ui.cart[idx];
+    const newKey = `${item.id}|${mods.join(',')}|${note}`;
+    const updatedLine = {
+      ...oldLine,
+      key: newKey,
+      unitPrice: item.price + extraDelta,
+      mods,
+      note,
+    };
+    if (newKey !== oldKey) {
+      const mergeIdx = this.ui.cart.findIndex((l, i) => i !== idx && l.key === newKey);
+      if (mergeIdx !== -1) {
+        this.ui.cart[mergeIdx].qty += oldLine.qty;
+        this.ui.cart.splice(idx, 1);
+      } else {
+        this.ui.cart[idx] = updatedLine;
+      }
+    } else {
+      this.ui.cart[idx] = updatedLine;
+    }
+    this.broadcastCustomerDisplay();
     this.emit(false);
   }
 
@@ -274,12 +341,14 @@ class PosStore {
     if (this.ui.cart[idx].qty <= 0) {
       this.ui.cart.splice(idx, 1);
     }
+    this.broadcastCustomerDisplay();
     this.emit(false);
   }
 
   clearCart() {
     this.ui.cart = [];
     this.ui.discountPct = 0;
+    this.broadcastCustomerDisplay();
     this.emit(false);
   }
 
@@ -298,6 +367,7 @@ class PosStore {
     this.ui.cart = [];
     this.ui.discountPct = 0;
     this.ui.selectedTableCode = null;
+    this.broadcastCustomerDisplay();
     this.emit();
     return held;
   }
@@ -310,6 +380,7 @@ class PosStore {
     this.ui.orderType = held.orderType;
     this.ui.selectedTableCode = held.tableCode;
     this.ui.discountPct = held.discountPct || 0;
+    this.broadcastCustomerDisplay();
     this.emit();
   }
 
@@ -327,10 +398,15 @@ class PosStore {
     }
     const updatedIngs = [];
     const newLogs = [];
+    const newlyLow = [];
     changes.forEach((used, ingredientId) => {
       const ing = this.state.ingredients.find((x) => x.id === ingredientId);
       if (!ing) return;
+      const wasAbove = ing.stock > ing.reorderAt;
       ing.stock = Math.max(0, Number((ing.stock - used).toFixed(2)));
+      if (wasAbove && ing.stock <= ing.reorderAt) {
+        newlyLow.push(ing);
+      }
       updatedIngs.push(ing);
       const log = {
         id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -345,6 +421,7 @@ class PosStore {
     });
     if (updatedIngs.length) cloudSync.syncIngredients(updatedIngs);
     if (newLogs.length) cloudSync.syncStockLogs(newLogs);
+    if (newlyLow.length) notifyTelegramLowStock(newlyLow, this.state.settings);
   }
 
   createOrder({ items, orderType, tableCode, source = 'pos', discountPct = 0, payment = null }) {
@@ -368,6 +445,7 @@ class PosStore {
       changeUsd: payment?.changeUsd || 0,
       createdAt: Date.now(),
       paidAt: payment ? Date.now() : null,
+      discountPct: Number(discountPct) || 0,
       discountUsd: totals.discountUsd,
       subtotal: totals.subtotal,
       tax: totals.tax,
@@ -379,6 +457,10 @@ class PosStore {
     this.state.orders.unshift(order);
     this.deductRecipesForItems(items, orderNo);
     cloudSync.syncOrder(order);
+
+    if (Number(discountPct) > 0) {
+      notifyTelegramDiscount(order, Number(discountPct), activeStaff.name, this.state.settings);
+    }
 
     if (order.tableCode) {
       const table = this.state.tables.find((t) => t.code === order.tableCode);
@@ -428,12 +510,17 @@ class PosStore {
     return order;
   }
 
-  voidOrder(orderId) {
+  voidOrder(orderId, reason = '') {
     const order = this.state.orders.find((o) => o.id === orderId);
     if (!order) return;
+    const staffName = this.getActiveStaff()?.name || 'Staff';
     order.status = 'voided';
     order.kitchenStatus = 'served';
+    order.voidReason = String(reason || '').trim() || 'Voided by staff';
+    order.voidedBy = staffName;
+    order.voidedAt = Date.now();
     cloudSync.syncOrder(order);
+    notifyTelegramVoid(order, staffName, order.voidReason, this.state.settings);
     if (order.tableCode) {
       const t = this.state.tables.find((x) => x.code === order.tableCode);
       if (t && t.activeOrderId === order.id) {

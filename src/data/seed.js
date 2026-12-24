@@ -4,7 +4,7 @@ export const ROLE_PERMISSIONS = {
   owner: {
     label: { en: 'Owner / Admin', km: 'ម្ចាស់ហាង', zh: '店主' },
     color: '#1371B8',
-    tabs: ['pos', 'tables', 'kitchen', 'inventory', 'menu', 'analytics', 'staff', 'settings'],
+    tabs: ['pos', 'orders', 'tables', 'kitchen', 'inventory', 'menu', 'analytics', 'staff', 'settings'],
     canVoid: true,
     canDiscount: true,
     canManageInventory: true,
@@ -13,7 +13,7 @@ export const ROLE_PERMISSIONS = {
   manager: {
     label: { en: 'Manager', km: 'អ្នកគ្រប់គ្រង', zh: '店长' },
     color: '#1d4ed8',
-    tabs: ['pos', 'tables', 'kitchen', 'inventory', 'menu', 'analytics', 'staff'],
+    tabs: ['pos', 'orders', 'tables', 'kitchen', 'inventory', 'menu', 'analytics', 'staff'],
     canVoid: true,
     canDiscount: true,
     canManageInventory: true,
@@ -22,7 +22,7 @@ export const ROLE_PERMISSIONS = {
   cashier: {
     label: { en: 'Cashier', km: 'អ្នកគិតលុយ', zh: '收银员' },
     color: '#b45309',
-    tabs: ['pos', 'tables', 'kitchen'],
+    tabs: ['pos', 'orders', 'tables', 'kitchen'],
     canVoid: false,
     canDiscount: true,
     canManageInventory: false,
@@ -45,7 +45,7 @@ export function createSeedState() {
   const day = 24 * hour;
 
   const settings = {
-    storeName: '7Teen Coffee & Bistro',
+    storeName: '7Teen Café',
     storeAddress: 'St 360, BKK1, Phnom Penh',
     storePhone: '+855 11 223 319',
     exchangeRate: 4100,
@@ -54,6 +54,10 @@ export function createSeedState() {
     receiptFooter: 'Wi-Fi: 7TeenGuest / 88888888\nThank you! Come again soon.',
     bakongId: '7teen@aba',
     abaMerchant: '7TEEN-BKK1-001',
+    khqrRawPayload: '',
+    khqrImage: '',
+    abaRawPayload: '',
+    abaQrImage: '',
     soundAlerts: true,
     autoDeduct: true,
     openingFloatUsd: 100,

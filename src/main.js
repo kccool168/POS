@@ -13,8 +13,10 @@ import { icon } from './utils/icons.js';
 import { openStaffSwitchModal, showToast } from './components/modals.js';
 
 import { renderPosView } from './views/posView.js';
+import { renderOrdersView } from './views/ordersView.js';
 import { renderTablesView } from './views/tablesView.js';
 import { renderCustomerOrderView } from './views/customerOrderView.js';
+import { renderCustomerDisplayView } from './views/customerDisplayView.js';
 import { renderKitchenView } from './views/kitchenView.js';
 import { renderInventoryView } from './views/inventoryView.js';
 import { renderMenuView } from './views/menuView.js';
@@ -24,6 +26,7 @@ import { renderSettingsView } from './views/settingsView.js';
 
 const NAV_ITEMS = [
   { id: 'pos', icon: 'pos' },
+  { id: 'orders', icon: 'receipt' },
   { id: 'tables', icon: 'tables' },
   { id: 'kitchen', icon: 'kitchen' },
   { id: 'inventory', icon: 'inventory' },
@@ -41,6 +44,8 @@ function handleHashRoute() {
     const code = decodeURIComponent(h.slice(7));
     store.ui.route = 'qrOrder';
     store.ui.qrTableCode = code || 'T1';
+  } else if (h === '#display') {
+    store.ui.route = 'display';
   }
 }
 
@@ -53,6 +58,12 @@ function renderApp() {
   // Standalone mobile customer QR self-order view (no POS rail chrome)
   if (ui.route === 'qrOrder') {
     renderCustomerOrderView(appEl);
+    return;
+  }
+
+  // Standalone Customer-Facing Counter Screen & Order Queue (#display)
+  if (ui.route === 'display') {
+    renderCustomerDisplayView(appEl);
     return;
   }
 
@@ -174,6 +185,9 @@ function renderApp() {
   switch (ui.route) {
     case 'pos':
       renderPosView(workspace);
+      break;
+    case 'orders':
+      renderOrdersView(workspace);
       break;
     case 'tables':
       renderTablesView(workspace);

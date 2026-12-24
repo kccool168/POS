@@ -290,6 +290,33 @@ export async function renderReceiptCanvasPng({ order, mode = 'customer', setting
     y += qrSize + 12;
     addCentered('Auto-cut & Khmer bitmap OK!', 20, true);
     addSpace(18);
+  } else if (mode === 'labels') {
+    const stickers = [];
+    (order.items || []).forEach((it) => {
+      const qty = Math.max(1, Number(it.qty) || 1);
+      for (let i = 0; i < qty; i++) stickers.push(it);
+    });
+    const totalCups = stickers.length;
+    stickers.forEach((it, idx) => {
+      addRow(settings.storeName || '7Teen Café', `#${order.orderNo} (${idx + 1}/${totalCups})`, 24, true);
+      addDivider(true);
+      addCentered(getLocalized(it.name, lang), 30, true);
+      if (it.mods?.length) addCentered(it.mods.join(' · '), 23, true);
+      if (it.note) addCentered(`* ${it.note}`, 22, true);
+      addSpace(6);
+      addRow(
+        `${t(order.orderType)}${order.tableCode ? ` · ${order.tableCode}` : ''}`,
+        formatDateTime(order.createdAt),
+        19,
+        false
+      );
+      if (idx < totalCups - 1) {
+        addSpace(10);
+        addDivider(false);
+        addSpace(14);
+      }
+    });
+    addSpace(16);
   } else if (mode === 'kitchen') {
     addCentered(`*** ${(t('printKitchen') || 'KITCHEN TICKET').toUpperCase()} ***`, 26, true);
     addCentered(`#${order.orderNo}${order.tableCode ? ` · ${order.tableCode}` : ''}`, 36, true);

@@ -17,6 +17,13 @@ import {
   savePrinterConfig,
 } from '../utils/printer.js';
 import { APP_VERSION, applyUpdate, checkForUpdates } from '../utils/updater.js';
+import { buildCustomerDisplayUrl, decodeQrFromImageFile, inspectKhqrPayload } from '../utils/qr.js';
+import {
+  loadTelegramConfig,
+  saveTelegramConfig,
+  sendTelegramDailySummary,
+  sendTelegramTest,
+} from '../utils/telegram.js';
 
 let cachedBtDevices = [];
 let cachedUsbDevices = [];
@@ -40,6 +47,11 @@ export function renderSettingsView(container) {
   const pCfg = loadPrinterConfig();
   const nativeAndroid = isNativeAndroid();
   const desktopWin = isDesktopElectron();
+  const tgCfg = loadTelegramConfig();
+  const displayUrl = buildCustomerDisplayUrl(cloudCfg);
+  const savedKhqrRaw = s.abaRawPayload || s.khqrRawPayload || '';
+  const savedKhqrInfo = savedKhqrRaw ? inspectKhqrPayload(savedKhqrRaw) : null;
+  const savedKhqrImg = s.abaQrImage || s.khqrImage || '';
 
   const statusBadge =
     cloudState.status === 'connected'
@@ -451,15 +463,144 @@ export function renderSettingsView(container) {
             </div>
           </div>
 
-          <h3 style="margin-top:8px">Payment Gateways (Ready for API Keys)</h3>
-          <div class="field">
-            <label>${t('bakongId')}</label>
-            <input id="set-bakong" class="input" value="${escapeHtml(s.bakongId)}" />
+          <h3 style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <span>ABA Pay &amp; Bakong KHQR ($0 Fee)</span>
+            ${
+              savedKhqrInfo?.valid
+                ? `<span class="badge badge-success">LIVE · Auto-Amount (${escapeHtml(savedKhqrInfo.currency)})</span>`
+                : savedKhqrImg
+                ? `<span class="badge badge-primary">LIVE · Static QR Image</span>`
+                : `<span class="badge badge-neutral">Demo Mode</span>`
+            }
+          </h3>
+          <p class="text-xs muted">
+            Upload your real <strong>ABA Mobile / ABA Business KHQR screenshot</strong> (or paste the KHQR text). 7TeenPOS automatically decodes your merchant account and fills the exact order amount with <strong>$0 bank fee</strong>.
+          </p>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer">
+              ${icon('upload', 14)} Upload ABA / KHQR Photo
+              <input type="file" id="khqr-file-input" accept="image/*" style="display:none" />
+            </label>
+            ${
+              savedKhqrRaw || savedKhqrImg
+                ? `<button type="button" class="btn btn-danger-soft btn-sm" id="btn-clear-khqr">${icon('trash', 13)} Remove QR</button>`
+                : ''
+            }
           </div>
-          <div class="field">
-            <label>${t('abaMerchant')}</label>
-            <input id="set-aba" class="input" value="${escapeHtml(s.abaMerchant)}" />
+
+          ${
+            savedKhqrInfo?.valid
+              ? `<div style="background:var(--success-soft);border:1px solid #b7e4c7;border-radius:10px;padding:10px 12px;font-size:12px;color:var(--success)">
+                   <strong>Verified Real KHQR:</strong> ${escapeHtml(savedKhqrInfo.merchantName)} (${escapeHtml(savedKhqrInfo.merchantCity)}) · Currency: <strong>${escapeHtml(savedKhqrInfo.currency)}</strong>
+                   <div class="text-xs" style="margin-top:3px;opacity:0.9">Checkout &amp; Customer Screen will auto-fill the exact amount in ABA / Bakong apps.</div>
+                 </div>`
+              : savedKhqrImg
+              ? `<div style="display:flex;align-items:center;gap:10px;background:var(--primary-soft);border:1px solid var(--primary-ring);border-radius:10px;padding:8px 10px">
+                   <img src="${escapeHtml(savedKhqrImg)}" alt="Saved QR" style="width:52px;height:52px;object-fit:contain;border-radius:6px;background:#fff" />
+                   <div class="text-xs" style="color:var(--primary-text)">
+                     <strong>Real Static QR Image Active</strong><br/>Customers scan directly from Checkout &amp; Customer Screen.
+                   </div>
+                 </div>`
+              : ''
+          }
+
+          <details style="font-size:12px">
+            <summary style="cursor:pointer;font-weight:600;color:var(--primary-text)">Manual EMVCo KHQR String / Merchant IDs</summary>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+              <div class="field">
+                <label>Raw EMVCo KHQR String (starts with 000201...)</label>
+                <textarea id="set-khqr-raw" class="textarea" style="min-height:56px;font-family:var(--font-mono);font-size:11.5px" placeholder="00020101021129...">${escapeHtml(savedKhqrRaw)}</textarea>
+              </div>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label>${t('bakongId')}</label>
+                  <input id="set-bakong" class="input" value="${escapeHtml(s.bakongId)}" />
+                </div>
+                <div class="field">
+                  <label>${t('abaMerchant')}</label>
+                  <input id="set-aba" class="input" value="${escapeHtml(s.abaMerchant)}" />
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Customer-Facing Counter Screen (#display) Card -->
+        <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('tv', 18)} ${t('customerDisplay')}</h3>
+            <span class="badge badge-primary">Live Queue + KHQR</span>
           </div>
+          <p class="text-sm muted">
+            Show live <strong>Preparing / Ready</strong> pickup numbers, customer cart totals, and your scannable <strong>ABA / KHQR</strong> on a second monitor, spare tablet, or counter phone.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-launch-display">${icon('tv', 14)} Open Customer Screen</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-open-display-window">${icon('qr', 14)} Open in New Window</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-display-url">${icon('copy', 14)} Copy Link</button>
+          </div>
+          <div class="text-xs muted" style="word-break:break-all;background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:8px;padding:7px 9px;font-family:var(--font-mono)">
+            ${escapeHtml(displayUrl)}
+          </div>
+        </div>
+
+        <!-- Free Telegram Owner Alerts Card -->
+        <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('send', 17)} Telegram Owner Alerts (Free)</h3>
+            <span class="badge ${tgCfg.enabled && tgCfg.botToken && tgCfg.chatId ? 'badge-success' : 'badge-neutral'}">
+              ${tgCfg.enabled && tgCfg.botToken && tgCfg.chatId ? 'Alerts ON' : 'Off'}
+            </span>
+          </div>
+          <p class="text-xs muted">
+            Get instant Telegram notifications on your phone for <strong>voided orders</strong>, <strong>discounts</strong>, <strong>low stock</strong>, and <strong>daily sales summaries</strong>. Saved only on this device.
+          </p>
+
+          <div class="switch-row" style="padding:6px 0">
+            <div class="fw-600 text-sm">Enable Telegram Alerts</div>
+            <label class="switch">
+              <input id="tg-enabled" type="checkbox" ${tgCfg.enabled ? 'checked' : ''} />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field">
+              <label>Telegram Bot Token</label>
+              <input id="tg-token" class="input" type="password" value="${escapeHtml(tgCfg.botToken)}" placeholder="123456:ABC-DEF..." />
+            </div>
+            <div class="field">
+              <label>Owner Chat ID</label>
+              <input id="tg-chat" class="input num" value="${escapeHtml(tgCfg.chatId)}" placeholder="e.g. 987654321" />
+            </div>
+          </div>
+
+          <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px">
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+              <input id="tg-void" type="checkbox" ${tgCfg.notifyVoid ? 'checked' : ''} /> Voided Orders
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+              <input id="tg-disc" type="checkbox" ${tgCfg.notifyDiscount ? 'checked' : ''} /> Discounts ≥ 10%
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+              <input id="tg-low" type="checkbox" ${tgCfg.notifyLowStock ? 'checked' : ''} /> Low Stock
+            </label>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-tg-test">${icon('send', 13)} Send Test Alert</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-tg-summary">${icon('analytics', 13)} Send Today's Sales Now</button>
+          </div>
+
+          <details style="font-size:12px">
+            <summary style="cursor:pointer;font-weight:600;color:var(--primary-text)">How to get your free Bot Token &amp; Chat ID (1 min)</summary>
+            <ol style="margin:6px 0 0;padding-left:18px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px">
+              <li>Open Telegram, search <strong>@BotFather</strong>, send <code>/newbot</code>, and copy the Bot Token.</li>
+              <li>Open your new bot in Telegram and tap <strong>Start</strong>.</li>
+              <li>Search <strong>@userinfobot</strong> in Telegram to see your numeric <strong>Id</strong> (Chat ID), paste both above, and tap <strong>Save</strong>.</li>
+            </ol>
+          </details>
         </div>
 
         <div class="card card-pad" style="display:flex;flex-direction:column;gap:6px">
@@ -714,14 +855,106 @@ export function renderSettingsView(container) {
     showToast('Switched back to Local Mode', 'warning');
   });
 
-  // Save all settings (Printer + Cloud URL + Store profile)
+  // Real Zero-Fee ABA Pay / Bakong KHQR photo upload & auto-decode
+  container.querySelector('#khqr-file-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const res = await decodeQrFromImageFile(file);
+      if (res.inspection?.valid) {
+        store.updateSettings({
+          khqrRawPayload: res.decodedText,
+          abaRawPayload: res.decodedText,
+          khqrImage: res.imageDataUrl,
+          abaQrImage: res.imageDataUrl,
+        });
+        showToast(
+          `Verified real KHQR (${res.inspection.merchantName} · ${res.inspection.currency})! Auto-amount enabled ($0 fee).`,
+          'success'
+        );
+      } else {
+        store.updateSettings({
+          khqrImage: res.imageDataUrl,
+          abaQrImage: res.imageDataUrl,
+        });
+        showToast('Saved static ABA / KHQR image! (Tip: crop tightly around the QR to enable auto-amount)', 'warning');
+      }
+    } catch (err) {
+      showToast(err?.message || 'Could not read QR image', 'error');
+    }
+  });
+
+  container.querySelector('#btn-clear-khqr')?.addEventListener('click', () => {
+    store.updateSettings({
+      khqrRawPayload: '',
+      abaRawPayload: '',
+      khqrImage: '',
+      abaQrImage: '',
+    });
+    showToast('Removed saved ABA / KHQR — switched back to Demo mode', 'warning');
+  });
+
+  // Customer-Facing Screen actions
+  container.querySelector('#btn-launch-display')?.addEventListener('click', () => {
+    store.setRoute('display');
+  });
+  container.querySelector('#btn-open-display-window')?.addEventListener('click', () => {
+    window.open(displayUrl, '_blank', 'noopener,noreferrer');
+  });
+  container.querySelector('#btn-copy-display-url')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(displayUrl);
+      showToast('Customer Screen link copied!', 'success');
+    } catch {
+      showToast(displayUrl, 'default');
+    }
+  });
+
+  // Telegram Owner Alerts persistence & testing
+  const persistTelegramFromDom = () => {
+    return saveTelegramConfig({
+      enabled: Boolean(document.getElementById('tg-enabled')?.checked),
+      botToken: (document.getElementById('tg-token')?.value || '').trim(),
+      chatId: (document.getElementById('tg-chat')?.value || '').trim(),
+      notifyVoid: Boolean(document.getElementById('tg-void')?.checked),
+      notifyDiscount: Boolean(document.getElementById('tg-disc')?.checked),
+      notifyLowStock: Boolean(document.getElementById('tg-low')?.checked),
+    });
+  };
+
+  container.querySelector('#btn-tg-test')?.addEventListener('click', async () => {
+    persistTelegramFromDom();
+    const res = await sendTelegramTest(store.state.settings.storeName);
+    showToast(res.ok ? 'Test alert sent to your Telegram!' : res.error || 'Telegram test failed', res.ok ? 'success' : 'error');
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#btn-tg-summary')?.addEventListener('click', async () => {
+    persistTelegramFromDom();
+    const res = await sendTelegramDailySummary(store.state);
+    showToast(
+      res.ok ? "Today's sales summary sent to Telegram!" : res.error || 'Telegram send failed',
+      res.ok ? 'success' : 'error'
+    );
+  });
+
+  // Save all settings (Printer + Cloud URL + Real ABA/KHQR + Telegram + Store profile)
   container.querySelector('#btn-save-settings')?.addEventListener('click', () => {
     persistPrinterFromDom();
+    persistTelegramFromDom();
     const publicMenuUrl = document.getElementById('cloud-public-url')?.value.trim() || '';
     saveCloudConfig({ publicMenuUrl });
     cloudSync.config = loadCloudConfig();
+    const manualKhqr = (document.getElementById('set-khqr-raw')?.value || '').trim();
+    if (manualKhqr) {
+      const check = inspectKhqrPayload(manualKhqr);
+      if (!check.valid) {
+        showToast(check.error || 'Invalid EMVCo KHQR string', 'error');
+        return;
+      }
+    }
     store.updateSettings({
-      storeName: document.getElementById('set-name').value.trim() || '7TeenPOS',
+      storeName: document.getElementById('set-name').value.trim() || '7Teen Café',
       storeAddress: document.getElementById('set-addr').value.trim(),
       storePhone: document.getElementById('set-phone').value.trim(),
       receiptFooter: document.getElementById('set-footer').value,
@@ -730,6 +963,8 @@ export function renderSettingsView(container) {
       serviceRate: Math.max(0, parseFloat(document.getElementById('set-svc').value) || 0),
       bakongId: document.getElementById('set-bakong').value.trim(),
       abaMerchant: document.getElementById('set-aba').value.trim(),
+      khqrRawPayload: manualKhqr,
+      abaRawPayload: manualKhqr,
       soundAlerts: document.getElementById('set-sound').checked,
       autoDeduct: document.getElementById('set-deduct').checked,
     });

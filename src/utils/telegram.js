@@ -15,6 +15,7 @@ export function loadTelegramConfig() {
         notifyVoid: true,
         notifyDiscount: true,
         notifyLowStock: true,
+        notifyAttendance: true,
         minDiscountPct: 10,
         ...JSON.parse(raw),
       };
@@ -29,6 +30,7 @@ export function loadTelegramConfig() {
     notifyVoid: true,
     notifyDiscount: true,
     notifyLowStock: true,
+    notifyAttendance: true,
     minDiscountPct: 10,
   };
 }
@@ -79,8 +81,41 @@ export async function sendTelegramTest(storeName = '7Teen Café') {
     `• Voided Orders: ${cfg.notifyVoid ? 'ON' : 'OFF'}`,
     `• Discounts (≥${cfg.minDiscountPct}%): ${cfg.notifyDiscount ? 'ON' : 'OFF'}`,
     `• Low Stock Alerts: ${cfg.notifyLowStock ? 'ON' : 'OFF'}`,
+    `• Staff Clock-In / Out: ${cfg.notifyAttendance ? 'ON' : 'OFF'}`,
   ].join('\n');
   return sendTelegramMessage(msg, cfg);
+}
+
+export function notifyTelegramAttendance(action, staff, record, settings) {
+  const cfg = loadTelegramConfig();
+  if (!cfg.enabled || !cfg.notifyAttendance || !cfg.botToken || !cfg.chatId) return;
+  const timeStr = new Date(action === 'in' ? record.clockInAt : record.clockOutAt).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const hrs = record.durationMin
+    ? `${Math.floor(record.durationMin / 60)}h ${record.durationMin % 60}m`
+    : '0m';
+  const msg =
+    action === 'in'
+      ? [
+          `<b>🟢 STAFF CLOCK-IN — ${escapeTg(settings?.storeName || '7Teen Café')}</b>`,
+          `Staff: <b>${escapeTg(staff.name)}</b> (${escapeTg(staff.role)})`,
+          `Time: <b>${timeStr}</b>`,
+          record.note ? `Note: <i>${escapeTg(record.note)}</i>` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `<b>🔴 STAFF CLOCK-OUT — ${escapeTg(settings?.storeName || '7Teen Café')}</b>`,
+          `Staff: <b>${escapeTg(staff.name)}</b> (${escapeTg(staff.role)})`,
+          `Clock-Out: <b>${timeStr}</b>`,
+          `Shift Worked: <b>${hrs}</b>`,
+          record.note ? `Note: <i>${escapeTg(record.note)}</i>` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+  sendTelegramMessage(msg, cfg).catch(() => {});
 }
 
 export function notifyTelegramVoid(order, staffName, reason, settings) {

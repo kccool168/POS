@@ -586,6 +586,9 @@ export function renderSettingsView(container) {
             <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
               <input id="tg-low" type="checkbox" ${tgCfg.notifyLowStock ? 'checked' : ''} /> Low Stock
             </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+              <input id="tg-att" type="checkbox" ${tgCfg.notifyAttendance ? 'checked' : ''} /> Staff Clock-In / Out
+            </label>
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -919,6 +922,7 @@ export function renderSettingsView(container) {
       notifyVoid: Boolean(document.getElementById('tg-void')?.checked),
       notifyDiscount: Boolean(document.getElementById('tg-disc')?.checked),
       notifyLowStock: Boolean(document.getElementById('tg-low')?.checked),
+      notifyAttendance: Boolean(document.getElementById('tg-att')?.checked),
     });
   };
 

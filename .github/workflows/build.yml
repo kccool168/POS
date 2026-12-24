@@ -129,7 +129,19 @@ jobs:
 
       - name: List built Windows executables
         shell: pwsh
-        run: Get-ChildItem -Path dist-electron -Filter *.exe
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF_NAME
+            Get-ChildItem -Path dist-electron -Filter "7TeenPOS-Setup-*.exe" | ForEach-Object {
+              $dest = Join-Path $_.DirectoryName "7TeenPOS-Setup-$tag.exe"
+              if ($_.FullName -ne $dest) { Move-Item -Force $_.FullName $dest }
+            }
+            Get-ChildItem -Path dist-electron -Filter "7TeenPOS-Portable-*.exe" | ForEach-Object {
+              $dest = Join-Path $_.DirectoryName "7TeenPOS-Portable-$tag.exe"
+              if ($_.FullName -ne $dest) { Move-Item -Force $_.FullName $dest }
+            }
+          }
+          Get-ChildItem -Path dist-electron -Filter *.exe
 
       - name: Upload Windows EXE Artifacts
         uses: actions/upload-artifact@v4

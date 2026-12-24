@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 
 const AppUpdater = registerPlugin('AppUpdater');
 
-export const APP_VERSION = '2.6.0';
+export const APP_VERSION = '2.7.0.1';
 export const GITHUB_REPO = 'kccool168/POS';
 const RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
@@ -37,18 +37,19 @@ export function compareVersions(a, b) {
 }
 
 export async function getCurrentVersion() {
-  if (isDesktopElectron()) {
-    try {
-      const v = await window.desktopPos.getVersion();
-      if (v) return normalizeVersion(v);
-    } catch {
-      // Fallback
-    }
-  }
   if (isNativeAndroid()) {
     try {
       const res = await AppUpdater.getInstalledVersion();
       if (res?.versionName) return normalizeVersion(res.versionName);
+    } catch {
+      // Fallback
+    }
+  }
+  if (isDesktopElectron()) {
+    try {
+      const v = await window.desktopPos.getVersion();
+      // Prefer 4-part APP_VERSION if it matches or is newer than package.json SemVer
+      if (v && compareVersions(v, APP_VERSION) > 0) return normalizeVersion(v);
     } catch {
       // Fallback
     }

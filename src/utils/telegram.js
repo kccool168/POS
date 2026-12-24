@@ -96,12 +96,15 @@ export function notifyTelegramAttendance(action, staff, record, settings) {
   const hrs = record.durationMin
     ? `${Math.floor(record.durationMin / 60)}h ${record.durationMin % 60}m`
     : '0m';
+  const verifyObj = action === 'in' ? record.clockInVerify : record.clockOutVerify;
+  const verifyLine = verifyObj?.summary ? `📍 Verified: <b>${escapeTg(verifyObj.summary)} ✅</b>` : '';
   const msg =
     action === 'in'
       ? [
           `<b>🟢 STAFF CLOCK-IN — ${escapeTg(settings?.storeName || '7Teen Café')}</b>`,
           `Staff: <b>${escapeTg(staff.name)}</b> (${escapeTg(staff.role)})`,
           `Time: <b>${timeStr}</b>`,
+          verifyLine,
           record.note ? `Note: <i>${escapeTg(record.note)}</i>` : '',
         ]
           .filter(Boolean)
@@ -111,6 +114,7 @@ export function notifyTelegramAttendance(action, staff, record, settings) {
           `Staff: <b>${escapeTg(staff.name)}</b> (${escapeTg(staff.role)})`,
           `Clock-Out: <b>${timeStr}</b>`,
           `Shift Worked: <b>${hrs}</b>`,
+          verifyLine,
           record.note ? `Note: <i>${escapeTg(record.note)}</i>` : '',
         ]
           .filter(Boolean)

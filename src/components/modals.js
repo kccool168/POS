@@ -773,7 +773,7 @@ export function openTableQrModal(table) {
   );
 }
 
-// 5. Staff Switch / PIN Modal
+// 5. Staff Switch / PIN Modal (private PINs, 4-6 digits + quick link to Clock In/Out)
 export function openStaffSwitchModal(targetStaffId = null) {
   const lang = store.state.lang;
   const t = createTranslator(lang);
@@ -792,20 +792,24 @@ export function openStaffSwitchModal(targetStaffId = null) {
             ${store.state.staff
               .map((s) => {
                 const roleLabel = getLocalized(store.getPermissions(s.role).label, lang);
-                return `<option value="${s.id}" ${s.id === selectedId ? 'selected' : ''}>${escapeHtml(s.name)} — ${escapeHtml(roleLabel)} (PIN: ${s.pin})</option>`;
+                const onDuty = Boolean(store.getOpenAttendance(s.id));
+                return `<option value="${s.id}" ${s.id === selectedId ? 'selected' : ''}>${escapeHtml(s.name)} — ${escapeHtml(roleLabel)}${onDuty ? ' (On Duty)' : ''}</option>`;
               })
               .join('')}
           </select>
         </div>
         <div class="field">
           <label>${t('enterPin')}</label>
-          <input id="pin-input" class="input num" type="password" inputmode="numeric" maxlength="4" placeholder="••••" autofocus style="font-size:20px;letter-spacing:0.35em;text-align:center" />
+          <input id="pin-input" class="input num" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autofocus style="font-size:20px;letter-spacing:0.35em;text-align:center" />
         </div>
         <div id="pin-error" class="text-xs" style="color:var(--danger);margin-top:8px;min-height:16px"></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
-        <button class="btn btn-primary" id="pin-submit-btn">${icon('lock', 15)} ${t('confirm')}</button>
+      <div class="modal-footer" style="justify-content:space-between">
+        <button class="btn btn-secondary btn-sm" id="pin-open-clock-btn">${icon('clock', 14)} ${t('clockInOut')}</button>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
+          <button class="btn btn-primary" id="pin-submit-btn">${icon('lock', 15)} ${t('confirm')}</button>
+        </div>
       </div>
     `,
     {
@@ -825,6 +829,196 @@ export function openStaffSwitchModal(targetStaffId = null) {
         };
         document.getElementById('pin-submit-btn')?.addEventListener('click', submit);
         document.getElementById('pin-input')?.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submit();
+        });
+        document.getElementById('pin-open-clock-btn')?.addEventListener('click', () => {
+          openClockInOutModal();
+        });
+      },
+    }
+  );
+}
+
+// 5b. Owner Staff Add / Edit / Delete Modal
+export function openStaffEditorModal(existing = null) {
+  const lang = store.state.lang;
+  const t = createTranslator(lang);
+  const isEdit = Boolean(existing);
+  const roles = ['owner', 'manager', 'cashier', 'kitchen'];
+
+  openModal(
+    `
+      <div class="modal-header">
+        <h2>${isEdit ? t('editStaff') : t('addStaff')}</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal>${icon('x')}</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field">
+          <label>${t('staffNameLabel')}</label>
+          <input id="st-name" class="input" value="${escapeHtml(existing?.name || '')}" placeholder="e.g. Sreypov N." />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label>${t('staffRoleLabel')}</label>
+            <select id="st-role" class="select">
+              ${roles
+                .map((r) => {
+                  const lbl = getLocalized(store.getPermissions(r).label, lang);
+                  return `<option value="${r}" ${(existing?.role || 'cashier') === r ? 'selected' : ''}>${escapeHtml(lbl)}</option>`;
+                })
+                .join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>${t('staffPinLabel')}</label>
+            <div style="display:flex;gap:6px">
+              <input id="st-pin" class="input num" type="password" inputmode="numeric" maxlength="6" value="${escapeHtml(existing?.pin || '')}" placeholder="4-6 digits" />
+              <button type="button" class="btn btn-secondary btn-sm" id="st-toggle-pin" title="Show/Hide PIN">Show</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label>${t('staffPhoneLabel')}</label>
+          <input id="st-phone" class="input" value="${escapeHtml(existing?.phone || '')}" placeholder="+855 ..." />
+        </div>
+        <div id="st-error" class="text-xs" style="color:var(--danger);min-height:16px"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between">
+        <div>
+          ${
+            isEdit && existing.id !== store.state.activeStaffId
+              ? `<button type="button" class="btn btn-danger-soft btn-sm" id="st-delete-btn">${icon('trash', 14)} ${t('delete')}</button>`
+              : ''
+          }
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
+          <button type="button" class="btn btn-primary" id="st-save-btn">${icon('check', 15)} ${t('save')}</button>
+        </div>
+      </div>
+    `,
+    {
+      size: 'modal-sm',
+      onMount() {
+        const pinInput = document.getElementById('st-pin');
+        const toggleBtn = document.getElementById('st-toggle-pin');
+        toggleBtn?.addEventListener('click', () => {
+          if (!pinInput) return;
+          const isPwd = pinInput.type === 'password';
+          pinInput.type = isPwd ? 'text' : 'password';
+          toggleBtn.textContent = isPwd ? 'Hide' : 'Show';
+        });
+
+        document.getElementById('st-save-btn')?.addEventListener('click', () => {
+          const res = store.saveStaffMember({
+            id: existing?.id || null,
+            name: document.getElementById('st-name').value,
+            role: document.getElementById('st-role').value,
+            pin: document.getElementById('st-pin').value,
+            phone: document.getElementById('st-phone').value,
+          });
+          if (!res.ok) {
+            document.getElementById('st-error').textContent = res.error;
+            return;
+          }
+          closeModal();
+          showToast(isEdit ? t('staffUpdated') : t('staffAdded'), 'success');
+        });
+
+        document.getElementById('st-delete-btn')?.addEventListener('click', () => {
+          if (!confirm(`Delete staff member "${existing.name}"?`)) return;
+          const res = store.deleteStaffMember(existing.id);
+          if (!res.ok) {
+            document.getElementById('st-error').textContent = res.error;
+            return;
+          }
+          closeModal();
+          showToast(`${t('delete')}: ${existing.name}`, 'warning');
+        });
+      },
+    }
+  );
+}
+
+// 5c. Touch-Friendly PIN Staff Attendance Clock-In / Clock-Out Modal
+export function openClockInOutModal() {
+  const t = createTranslator(store.state.lang);
+  let pinVal = '';
+
+  openModal(
+    `
+      <div class="modal-header">
+        <div>
+          <h2>${t('clockInOut')}</h2>
+          <div class="text-xs muted">${t('clockPinHint')}</div>
+        </div>
+        <button class="btn btn-ghost btn-icon" data-close-modal>${icon('x')}</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+        <input id="att-pin-input" class="input num" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autocomplete="off" style="font-size:24px;letter-spacing:0.4em;text-align:center;font-weight:800;padding:12px" />
+        <div class="pin-keypad">
+          ${['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫']
+            .map((k) => `<button type="button" class="pin-key-btn num" data-att-key="${k}">${k}</button>`)
+            .join('')}
+        </div>
+        <div class="field">
+          <label>${t('shiftNoteLabel')}</label>
+          <input id="att-note-input" class="input" placeholder="e.g. Morning shift, Opening..." />
+        </div>
+        <div id="att-error" class="text-xs" style="color:var(--danger);min-height:16px;text-align:center;font-weight:600"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
+        <button type="button" class="btn btn-primary btn-lg" id="att-submit-btn">${icon('clock', 16)} ${t('clockInOut')}</button>
+      </div>
+    `,
+    {
+      size: 'modal-sm',
+      onMount(root) {
+        const input = document.getElementById('att-pin-input');
+        const errEl = document.getElementById('att-error');
+
+        const syncInput = () => {
+          if (input) input.value = pinVal;
+          if (errEl) errEl.textContent = '';
+        };
+
+        input?.addEventListener('input', () => {
+          pinVal = input.value.replace(/\D/g, '').slice(0, 6);
+          syncInput();
+        });
+
+        root.querySelectorAll('[data-att-key]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.attKey;
+            if (k === 'C') pinVal = '';
+            else if (k === '⌫') pinVal = pinVal.slice(0, -1);
+            else if (pinVal.length < 6) pinVal += k;
+            syncInput();
+          });
+        });
+
+        const submit = () => {
+          const note = (document.getElementById('att-note-input')?.value || '').trim();
+          const res = store.clockInOutByPin(pinVal, note);
+          if (!res.ok) {
+            if (errEl) errEl.textContent = res.error || t('wrongPin');
+            pinVal = '';
+            if (input) input.value = '';
+            return;
+          }
+          closeModal();
+          if (res.action === 'in') {
+            showToast(`${res.staff.name} — ${t('clockedInMsg')}`, 'success');
+          } else {
+            const m = res.record.durationMin || 0;
+            const dur = `${Math.floor(m / 60)}h ${m % 60}m`;
+            showToast(`${res.staff.name} — ${t('clockedOutMsg')} (${dur})`, 'success');
+          }
+        };
+
+        document.getElementById('att-submit-btn')?.addEventListener('click', submit);
+        input?.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') submit();
         });
       },

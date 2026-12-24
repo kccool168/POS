@@ -2,7 +2,12 @@
 import { createSeedState, ROLE_PERMISSIONS } from './seed.js';
 import { playChime } from '../utils/sound.js';
 import { cloudSync } from './supabaseSync.js';
-import { notifyTelegramDiscount, notifyTelegramLowStock, notifyTelegramVoid } from '../utils/telegram.js';
+import {
+  notifyTelegramAttendance,
+  notifyTelegramDiscount,
+  notifyTelegramLowStock,
+  notifyTelegramVoid,
+} from '../utils/telegram.js';
 
 const STORAGE_KEY = '7teenpos_state_v1';
 export const DISPLAY_LIVE_KEY = '7teenpos_display_live_v1';
@@ -35,11 +40,29 @@ class PosStore {
       analyticsRange: '7d',
       ordersFilter: 'all',
       ordersSearch: '',
+      staffTab: 'team', // team | attendance | roles
+      attendanceRange: 'today', // today | 7d | 30d
       mobileCartOpen: false,
       cloud: cloudSync.getInfo(),
     };
 
     this.bindCloudHandlers();
+  }
+
+  hydrateMetaFromSettings(settingsObj) {
+    if (!settingsObj || typeof settingsObj !== 'object') return;
+    if (Array.isArray(settingsObj.staffRoster) && settingsObj.staffRoster.length > 0) {
+      this.state.staff = settingsObj.staffRoster;
+      if (!this.state.staff.some((s) => s.id === this.state.activeStaffId)) {
+        this.state.activeStaffId = this.state.staff[0].id;
+      }
+    }
+    if (settingsObj.rolePermissions && typeof settingsObj.rolePermissions === 'object') {
+      this.state.rolePermissions = settingsObj.rolePermissions;
+    }
+    if (Array.isArray(settingsObj.attendanceLogs)) {
+      this.state.attendance = settingsObj.attendanceLogs;
+    }
   }
 
   bindCloudHandlers() {
@@ -50,7 +73,10 @@ class PosStore {
         this.emit(false);
       },
       onSnapshot: (snap) => {
-        if (snap.settings) this.state.settings = { ...this.state.settings, ...snap.settings };
+        if (snap.settings) {
+          this.state.settings = { ...this.state.settings, ...snap.settings };
+          this.hydrateMetaFromSettings(snap.settings);
+        }
         if (snap.menu) this.state.menu = snap.menu;
         if (snap.tables) this.state.tables = snap.tables;
         if (snap.ingredients) this.state.ingredients = snap.ingredients;
@@ -104,6 +130,7 @@ class PosStore {
       },
       onSettingsChange: (data) => {
         this.state.settings = { ...this.state.settings, ...data };
+        this.hydrateMetaFromSettings(data);
         this.emit();
       },
       onStockLogChange: (evt, log) => {
@@ -143,13 +170,20 @@ class PosStore {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.menu) && Array.isArray(parsed.orders)) {
+          if (!Array.isArray(parsed.attendance)) parsed.attendance = [];
+          if (!parsed.rolePermissions || typeof parsed.rolePermissions !== 'object') {
+            parsed.rolePermissions = {};
+          }
           return parsed;
         }
       }
     } catch {
       // Fallback to seed
     }
-    return createSeedState();
+    const seed = createSeedState();
+    seed.attendance = [];
+    seed.rolePermissions = {};
+    return seed;
   }
 
   persist() {
@@ -172,6 +206,8 @@ class PosStore {
 
   resetDemo() {
     this.state = createSeedState();
+    this.state.attendance = [];
+    this.state.rolePermissions = {};
     this.ui.cart = [];
     this.ui.discountPct = 0;
     this.ui.selectedTableCode = null;
@@ -184,8 +220,22 @@ class PosStore {
     return this.state.staff.find((s) => s.id === this.state.activeStaffId) || this.state.staff[0];
   }
 
+  isOwner() {
+    return this.getActiveStaff()?.role === 'owner';
+  }
+
   getPermissions(role) {
-    return ROLE_PERMISSIONS[role || this.getActiveStaff()?.role] || ROLE_PERMISSIONS.cashier;
+    const r = role || this.getActiveStaff()?.role || 'cashier';
+    const base = ROLE_PERMISSIONS[r] || ROLE_PERMISSIONS.cashier;
+    // Owner always keeps full unrestricted access
+    if (r === 'owner') return base;
+    const custom = this.state.rolePermissions?.[r];
+    if (!custom) return base;
+    return {
+      ...base,
+      ...custom,
+      tabs: Array.isArray(custom.tabs) && custom.tabs.length > 0 ? custom.tabs : base.tabs,
+    };
   }
 
   canAccessTab(tab) {
@@ -643,8 +693,190 @@ class PosStore {
     this.emit();
   }
 
+  syncStaffMetaToCloud() {
+    this.state.settings = {
+      ...this.state.settings,
+      staffRoster: this.state.staff,
+      rolePermissions: this.state.rolePermissions || {},
+      attendanceLogs: (this.state.attendance || []).slice(0, 500),
+    };
+    cloudSync.syncSettings(this.state.settings);
+  }
+
+  // Owner Staff Management CRUD
+  saveStaffMember({ id = null, name, role, pin, phone = '' }) {
+    const cleanName = String(name || '').trim();
+    const cleanPin = String(pin || '').replace(/\D/g, '').slice(0, 6);
+    const validRoles = ['owner', 'manager', 'cashier', 'kitchen'];
+    const cleanRole = validRoles.includes(role) ? role : 'cashier';
+
+    if (!cleanName) return { ok: false, error: 'Staff name is required.' };
+    if (cleanPin.length < 4) return { ok: false, error: 'PIN must be 4 to 6 digits.' };
+
+    const duplicate = this.state.staff.find((s) => s.pin === cleanPin && s.id !== id);
+    if (duplicate) {
+      return { ok: false, error: `PIN already used by ${duplicate.name}. Choose a unique PIN.` };
+    }
+
+    if (id) {
+      const idx = this.state.staff.findIndex((s) => s.id === id);
+      if (idx === -1) return { ok: false, error: 'Staff member not found.' };
+      const existing = this.state.staff[idx];
+      if (existing.role === 'owner' && cleanRole !== 'owner') {
+        const ownerCount = this.state.staff.filter((s) => s.role === 'owner').length;
+        if (ownerCount <= 1) {
+          return { ok: false, error: 'At least one Owner account must remain.' };
+        }
+      }
+      this.state.staff[idx] = {
+        ...existing,
+        name: cleanName,
+        role: cleanRole,
+        pin: cleanPin,
+        phone: String(phone || '').trim(),
+      };
+    } else {
+      this.state.staff.push({
+        id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        name: cleanName,
+        role: cleanRole,
+        pin: cleanPin,
+        phone: String(phone || '').trim(),
+      });
+    }
+
+    this.syncStaffMetaToCloud();
+    this.emit();
+    return { ok: true };
+  }
+
+  deleteStaffMember(staffId) {
+    const target = this.state.staff.find((s) => s.id === staffId);
+    if (!target) return { ok: false, error: 'Staff member not found.' };
+    if (target.id === this.state.activeStaffId) {
+      return { ok: false, error: 'Cannot delete the currently logged-in account.' };
+    }
+    if (target.role === 'owner') {
+      const ownerCount = this.state.staff.filter((s) => s.role === 'owner').length;
+      if (ownerCount <= 1) {
+        return { ok: false, error: 'At least one Owner account must remain.' };
+      }
+    }
+    this.state.staff = this.state.staff.filter((s) => s.id !== staffId);
+    this.syncStaffMetaToCloud();
+    this.emit();
+    return { ok: true };
+  }
+
+  // Owner Editable Role Permissions
+  updateRolePermission(role, key, value) {
+    if (role === 'owner' || !ROLE_PERMISSIONS[role]) return;
+    const current = this.getPermissions(role);
+    const nextRole = {
+      tabs: [...current.tabs],
+      canVoid: Boolean(current.canVoid),
+      canDiscount: Boolean(current.canDiscount),
+      canManageInventory: Boolean(current.canManageInventory),
+      canManageMenu: Boolean(current.canManageMenu),
+    };
+
+    if (key.startsWith('tab:')) {
+      const tabId = key.slice(4);
+      const has = nextRole.tabs.includes(tabId);
+      if (value && !has) nextRole.tabs.push(tabId);
+      if (!value && has && nextRole.tabs.length > 1) {
+        nextRole.tabs = nextRole.tabs.filter((t) => t !== tabId);
+      }
+    } else if (key in nextRole) {
+      nextRole[key] = Boolean(value);
+    }
+
+    this.state.rolePermissions = {
+      ...(this.state.rolePermissions || {}),
+      [role]: nextRole,
+    };
+    this.syncStaffMetaToCloud();
+    this.emit();
+  }
+
+  resetRolePermissions() {
+    this.state.rolePermissions = {};
+    this.syncStaffMetaToCloud();
+    this.emit();
+  }
+
+  // PIN-Verified Staff Attendance (Clock In / Clock Out)
+  getOpenAttendance(staffId) {
+    return (this.state.attendance || []).find((a) => a.staffId === staffId && !a.clockOutAt) || null;
+  }
+
+  clockInOutByPin(pin, note = '') {
+    const cleanPin = String(pin || '').trim();
+    const staff = this.state.staff.find((s) => s.pin === cleanPin);
+    if (!staff) return { ok: false, error: 'Invalid staff PIN.' };
+
+    if (!Array.isArray(this.state.attendance)) this.state.attendance = [];
+    const openRec = this.getOpenAttendance(staff.id);
+    const now = Date.now();
+    const cleanNote = String(note || '').trim();
+
+    if (!openRec) {
+      const record = {
+        id: `att_${now}_${Math.random().toString(36).slice(2, 5)}`,
+        staffId: staff.id,
+        staffName: staff.name,
+        role: staff.role,
+        clockInAt: now,
+        clockOutAt: null,
+        durationMin: 0,
+        note: cleanNote,
+      };
+      this.state.attendance.unshift(record);
+      this.state.attendance = this.state.attendance.slice(0, 500);
+      if (this.state.settings.soundAlerts) playChime('order');
+      notifyTelegramAttendance('in', staff, record, this.state.settings);
+      this.syncStaffMetaToCloud();
+      this.emit();
+      return { ok: true, action: 'in', staff, record };
+    } else {
+      openRec.clockOutAt = now;
+      openRec.durationMin = Math.max(1, Math.round((now - openRec.clockInAt) / 60000));
+      if (cleanNote) {
+        openRec.note = openRec.note ? `${openRec.note} · ${cleanNote}` : cleanNote;
+      }
+      if (this.state.settings.soundAlerts) playChime('paid');
+      notifyTelegramAttendance('out', staff, openRec, this.state.settings);
+      this.syncStaffMetaToCloud();
+      this.emit();
+      return { ok: true, action: 'out', staff, record: openRec };
+    }
+  }
+
+  ownerForceClockOut(recordId) {
+    const rec = (this.state.attendance || []).find((a) => a.id === recordId && !a.clockOutAt);
+    if (!rec) return false;
+    const now = Date.now();
+    rec.clockOutAt = now;
+    rec.durationMin = Math.max(1, Math.round((now - rec.clockInAt) / 60000));
+    rec.note = rec.note ? `${rec.note} · Closed by Owner` : 'Closed by Owner';
+    const staff = this.state.staff.find((s) => s.id === rec.staffId) || {
+      name: rec.staffName,
+      role: rec.role,
+    };
+    notifyTelegramAttendance('out', staff, rec, this.state.settings);
+    this.syncStaffMetaToCloud();
+    this.emit();
+    return true;
+  }
+
   updateSettings(partial) {
-    this.state.settings = { ...this.state.settings, ...partial };
+    this.state.settings = {
+      ...this.state.settings,
+      ...partial,
+      staffRoster: this.state.staff,
+      rolePermissions: this.state.rolePermissions || {},
+      attendanceLogs: (this.state.attendance || []).slice(0, 500),
+    };
     cloudSync.syncSettings(this.state.settings);
     this.emit();
   }

@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 
 const AppUpdater = registerPlugin('AppUpdater');
 
-export const APP_VERSION = '2.7.0.2';
+export const APP_VERSION = '2.7.0.3';
 export const GITHUB_REPO = 'kccool168/POS';
 const RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 

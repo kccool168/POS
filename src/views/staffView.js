@@ -197,7 +197,7 @@ export function renderStaffView(container) {
                         <div class="text-sm muted">${escapeHtml(getLocalized(p.label, lang))}${s.phone ? ` · ${escapeHtml(s.phone)}` : ''}</div>
                       </div>
                       <div style="display:flex;flex-wrap:wrap;gap:4px">
-                        ${p.tabs.map((tb) => `<span class="badge badge-neutral" style="font-size:10.5px">${t('nav_' + tb)}</span>`).join('')}
+                        ${p.tabs.filter((tb) => store.hasFeature(tb)).map((tb) => `<span class="badge badge-neutral" style="font-size:10.5px">${t('nav_' + tb)}</span>`).join('')}
                       </div>
                       <div style="display:flex;gap:6px;margin-top:auto;padding-top:4px">
                         ${
@@ -441,7 +441,7 @@ export function renderStaffView(container) {
                   <p class="text-xs muted" style="margin-top:3px">
                     ${
                       isOwner
-                        ? 'As Owner, check or uncheck any screen or action permission below. Changes apply immediately and sync via Cloud Live.'
+                        ? 'As Owner, check or uncheck any menu or action below. Unchecked menus are completely hidden from that role\'s sidebar and sync via Cloud Live.'
                         : 'Switch to an Owner account to modify role permissions.'
                     }
                   </p>
@@ -453,41 +453,46 @@ export function renderStaffView(container) {
                 }
               </div>
 
-              <div class="table-wrap" style="margin-bottom:16px">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>${t('staffRoleLabel')}</th>
-                      ${ALL_TABS.map((tb) => `<th style="text-align:center">${t('nav_' + tb)}</th>`).join('')}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${Object.keys(ROLE_PERMISSIONS)
-                      .map((roleId) => {
-                        const p = store.getPermissions(roleId);
-                        const locked = roleId === 'owner' || !isOwner;
-                        return `
-                          <tr>
-                            <td class="fw-700">
-                              <span style="display:inline-flex;align-items:center;gap:7px">
-                                <span style="width:10px;height:10px;border-radius:50%;background:${p.color}"></span>
-                                ${escapeHtml(getLocalized(p.label, lang))}
-                              </span>
-                            </td>
-                            ${ALL_TABS.map(
-                              (tb) => `
-                                <td style="text-align:center">
-                                  <input type="checkbox" data-role-perm="${roleId}" data-perm-key="tab:${tb}" ${p.tabs.includes(tb) ? 'checked' : ''} ${locked ? 'disabled' : ''} style="width:17px;height:17px;accent-color:var(--primary);cursor:${locked ? 'not-allowed' : 'pointer'}" />
+              ${(() => {
+                const enabledTabs = ALL_TABS.filter((tb) => store.hasFeature(tb));
+                return `
+                  <div class="table-wrap" style="margin-bottom:16px">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>${t('staffRoleLabel')}</th>
+                          ${enabledTabs.map((tb) => `<th style="text-align:center">${t('nav_' + tb)}</th>`).join('')}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${Object.keys(ROLE_PERMISSIONS)
+                          .map((roleId) => {
+                            const p = store.getPermissions(roleId);
+                            const locked = roleId === 'owner' || !isOwner;
+                            return `
+                              <tr>
+                                <td class="fw-700">
+                                  <span style="display:inline-flex;align-items:center;gap:7px">
+                                    <span style="width:10px;height:10px;border-radius:50%;background:${p.color}"></span>
+                                    ${escapeHtml(getLocalized(p.label, lang))}
+                                  </span>
                                 </td>
-                              `
-                            ).join('')}
-                          </tr>
-                        `;
-                      })
-                      .join('')}
-                  </tbody>
-                </table>
-              </div>
+                                ${enabledTabs.map(
+                                  (tb) => `
+                                    <td style="text-align:center">
+                                      <input type="checkbox" data-role-perm="${roleId}" data-perm-key="tab:${tb}" ${p.tabs.includes(tb) ? 'checked' : ''} ${locked ? 'disabled' : ''} style="width:17px;height:17px;accent-color:var(--primary);cursor:${locked ? 'not-allowed' : 'pointer'}" />
+                                    </td>
+                                  `
+                                ).join('')}
+                              </tr>
+                            `;
+                          })
+                          .join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                `;
+              })()}
 
               <h4 style="margin-bottom:10px">Action Permissions</h4>
               <div class="table-wrap">

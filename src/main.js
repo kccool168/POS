@@ -69,9 +69,15 @@ function renderApp() {
 
   const activeStaff = store.getActiveStaff();
   const perms = store.getPermissions(activeStaff.role);
-  const enabledNavItems = NAV_ITEMS.filter((item) => store.hasFeature(item.id));
-  if (!store.hasFeature(ui.route) && ui.route !== 'qrOrder') {
-    ui.route = 'pos';
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => store.hasFeature(item.id) && perms.tabs.includes(item.id)
+  );
+  if (
+    ui.route !== 'qrOrder' &&
+    ui.route !== 'display' &&
+    (!store.hasFeature(ui.route) || !perms.tabs.includes(ui.route))
+  ) {
+    ui.route = visibleNavItems[0]?.id || 'pos';
   }
   const initials = activeStaff.name.split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase();
   const kdsCount = store.getActiveKitchenCount();
@@ -84,8 +90,7 @@ function renderApp() {
           <img src="./icons/logo-7teen.png" alt="7Teen Café" />
         </button>
         <div class="nav-items">
-          ${enabledNavItems.map((item) => {
-            const allowed = perms.tabs.includes(item.id);
+          ${visibleNavItems.map((item) => {
             const active = ui.route === item.id;
             const badge =
               item.id === 'kitchen' && kdsCount > 0
@@ -94,7 +99,7 @@ function renderApp() {
                 ? `<span class="nav-badge num" style="background:var(--warning)">${lowStockCount}</span>`
                 : '';
             return `
-              <button type="button" class="nav-btn ${active ? 'active' : ''} ${allowed ? '' : 'locked'}" data-nav="${item.id}" title="${t('nav_' + item.id)}">
+              <button type="button" class="nav-btn ${active ? 'active' : ''}" data-nav="${item.id}" title="${t('nav_' + item.id)}">
                 ${badge}
                 ${icon(item.icon, 21)}
                 <span>${t('nav_' + item.id)}</span>
@@ -159,8 +164,12 @@ function renderApp() {
   `;
 
   // Bind shell controls
-  appEl.querySelector('#brand-home-btn')?.addEventListener('click', () => store.setRoute(perms.tabs[0] || 'pos'));
-  appEl.querySelector('#topbar-cloud-btn')?.addEventListener('click', () => store.setRoute('settings'));
+  appEl.querySelector('#brand-home-btn')?.addEventListener('click', () => store.setRoute(visibleNavItems[0]?.id || 'pos'));
+  appEl.querySelector('#topbar-cloud-btn')?.addEventListener('click', () => {
+    if (store.canAccessTab('settings')) {
+      store.setRoute('settings');
+    }
+  });
   appEl.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => store.setRoute(btn.dataset.nav));
   });

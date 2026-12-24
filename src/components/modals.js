@@ -568,7 +568,8 @@ export function openReceiptModal(order, initialMode = 'customer', { autoPrint = 
   const lang = store.state.lang;
   const t = createTranslator(lang);
   const printerCfg = loadPrinterConfig();
-  let mode = initialMode;
+  const canCupLabels = store.hasFeature('cupLabels');
+  let mode = initialMode === 'labels' && !canCupLabels ? 'customer' : initialMode;
 
   const printLabel = `${t('print').replace('80mm', `${printerCfg.paperWidth || 80}mm`)}`;
 
@@ -579,7 +580,7 @@ export function openReceiptModal(order, initialMode = 'customer', { autoPrint = 
         <div class="lang-switch">
           <button type="button" class="lang-btn ${mode === 'customer' ? 'active' : ''}" data-rec-mode="customer">${t('printReceipt')}</button>
           <button type="button" class="lang-btn ${mode === 'kitchen' ? 'active' : ''}" data-rec-mode="kitchen">${t('printKitchen')}</button>
-          <button type="button" class="lang-btn ${mode === 'labels' ? 'active' : ''}" data-rec-mode="labels">${t('cupLabels')}</button>
+          ${canCupLabels ? `<button type="button" class="lang-btn ${mode === 'labels' ? 'active' : ''}" data-rec-mode="labels">${t('cupLabels')}</button>` : ''}
         </div>
       </div>
       <button class="btn btn-ghost btn-icon" data-close-modal aria-label="${t('close')}">${icon('x')}</button>
@@ -1026,12 +1027,15 @@ export function openClockInOutModal() {
   );
 }
 
-// 6. Menu Item Editor + Custom Photo Upload Modal
+// 6. Menu Item Editor + Custom Photo Upload + Custom Modifiers & Paid Toppings Manager
 export function openMenuItemModal(existing = null) {
   const lang = store.state.lang;
   const t = createTranslator(lang);
   let imageData = existing?.image || '';
   const recipe = existing?.recipe ? structuredClone(existing.recipe) : [];
+  const modifierGroups = Array.isArray(existing?.modifierGroups)
+    ? structuredClone(existing.modifierGroups)
+    : [];
 
   const renderPhotoPreview = () =>
     imageData
@@ -1095,7 +1099,22 @@ export function openMenuItemModal(existing = null) {
             <input id="mi-price" class="input num" type="number" step="0.05" min="0" value="${existing?.price ?? 2.5}" />
           </div>
         </div>
-        <div style="margin-top:16px">
+
+        <!-- Custom Modifiers & Paid Toppings Manager -->
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <span class="text-sm fw-700">Modifiers &amp; Paid Toppings (Size, Sugar, Oat Milk, Boba...)</span>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button type="button" class="btn btn-ghost btn-sm" id="mi-preset-coffee">+ Coffee Preset</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="mi-preset-toppings">+ Toppings Preset</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="mi-add-mod-group">${icon('plus', 13)} Add Group</button>
+            </div>
+          </div>
+          <div id="mi-mods-list" style="display:flex;flex-direction:column;gap:10px"></div>
+        </div>
+
+        <!-- Recipe Ingredients -->
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle)">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
             <span class="text-sm fw-700">${t('recipeTitle')}</span>
             <button type="button" class="btn btn-secondary btn-sm" id="mi-add-recipe">${icon('plus', 13)} Add</button>
@@ -1131,6 +1150,139 @@ export function openMenuItemModal(existing = null) {
         document.getElementById('mi-photo-remove')?.addEventListener('click', () => {
           imageData = '';
           previewEl.innerHTML = renderPhotoPreview();
+        });
+
+        const renderModifiers = () => {
+          const box = document.getElementById('mi-mods-list');
+          if (!box) return;
+          if (modifierGroups.length === 0) {
+            box.innerHTML = `<div class="text-xs muted" style="padding:6px 0">No modifiers yet. Click "+ Coffee Preset", "+ Toppings Preset", or "+ Add Group".</div>`;
+            return;
+          }
+          box.innerHTML = modifierGroups
+            .map(
+              (g, gIdx) => `
+              <div style="background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:10px;padding:10px">
+                <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+                  <input class="input" data-mg-label="${gIdx}" value="${escapeHtml(g.label?.en || g.label || '')}" placeholder="Group name (e.g. Size, Milk, Topping)" style="font-weight:700" />
+                  <button type="button" class="btn btn-secondary btn-sm" data-mg-add-opt="${gIdx}">${icon('plus', 12)} Option</button>
+                  <button type="button" class="btn btn-danger-soft btn-icon" data-mg-del="${gIdx}" title="Remove group">${icon('trash', 13)}</button>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  ${(g.options || [])
+                    .map(
+                      (opt, oIdx) => `
+                      <div style="display:grid;grid-template-columns:1fr 110px auto;gap:6px;align-items:center">
+                        <input class="input" data-mo-label="${gIdx}:${oIdx}" value="${escapeHtml(opt.label?.en || opt.label || '')}" placeholder="Option (e.g. Oat Milk)" />
+                        <input class="input num" type="number" step="0.05" min="0" data-mo-delta="${gIdx}:${oIdx}" value="${Number(opt.delta || 0)}" placeholder="+$0.00" title="Extra price (USD)" />
+                        <button type="button" class="btn btn-ghost btn-icon" data-mo-del="${gIdx}:${oIdx}">${icon('x', 13)}</button>
+                      </div>
+                    `
+                    )
+                    .join('')}
+                </div>
+              </div>
+            `
+            )
+            .join('');
+
+          box.querySelectorAll('[data-mg-label]').forEach((el) => {
+            el.addEventListener('input', () => {
+              const g = modifierGroups[Number(el.dataset.mgLabel)];
+              if (g) g.label = { en: el.value, km: el.value, zh: el.value };
+            });
+          });
+          box.querySelectorAll('[data-mg-del]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              modifierGroups.splice(Number(btn.dataset.mgDel), 1);
+              renderModifiers();
+            });
+          });
+          box.querySelectorAll('[data-mg-add-opt]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const g = modifierGroups[Number(btn.dataset.mgAddOpt)];
+              if (!g) return;
+              g.options.push({
+                id: `opt_${Date.now()}_${Math.random().toString(36).slice(2, 4)}`,
+                label: { en: 'New Option', km: 'New Option', zh: 'New Option' },
+                delta: 0.5,
+              });
+              renderModifiers();
+            });
+          });
+          box.querySelectorAll('[data-mo-label]').forEach((el) => {
+            el.addEventListener('input', () => {
+              const [gi, oi] = el.dataset.moLabel.split(':').map(Number);
+              const opt = modifierGroups[gi]?.options?.[oi];
+              if (opt) opt.label = { en: el.value, km: el.value, zh: el.value };
+            });
+          });
+          box.querySelectorAll('[data-mo-delta]').forEach((el) => {
+            el.addEventListener('input', () => {
+              const [gi, oi] = el.dataset.moDelta.split(':').map(Number);
+              const opt = modifierGroups[gi]?.options?.[oi];
+              if (opt) opt.delta = Math.max(0, parseFloat(el.value) || 0);
+            });
+          });
+          box.querySelectorAll('[data-mo-del]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const [gi, oi] = btn.dataset.moDel.split(':').map(Number);
+              modifierGroups[gi]?.options?.splice(oi, 1);
+              renderModifiers();
+            });
+          });
+        };
+        renderModifiers();
+
+        document.getElementById('mi-add-mod-group')?.addEventListener('click', () => {
+          modifierGroups.push({
+            id: `grp_${Date.now()}`,
+            label: { en: 'Add-ons', km: 'បន្ថែម', zh: '加料' },
+            options: [
+              { id: `o1_${Date.now()}`, label: { en: 'None', km: 'គ្មាន', zh: '不加' }, delta: 0 },
+              { id: `o2_${Date.now()}`, label: { en: 'Extra Shot', km: 'បន្ថែមកាហ្វេ', zh: '加浓缩' }, delta: 0.75 },
+            ],
+          });
+          renderModifiers();
+        });
+
+        document.getElementById('mi-preset-coffee')?.addEventListener('click', () => {
+          modifierGroups.push(
+            {
+              id: `size_${Date.now()}`,
+              label: { en: 'Size', km: 'ទំហំ', zh: '杯型' },
+              options: [
+                { id: 'reg', label: { en: 'Regular', km: 'ធម្មតា', zh: '中杯' }, delta: 0 },
+                { id: 'lrg', label: { en: 'Large', km: 'ធំ', zh: '大杯' }, delta: 0.75 },
+              ],
+            },
+            {
+              id: `sugar_${Date.now() + 1}`,
+              label: { en: 'Sugar', km: 'ស្ករ', zh: '甜度' },
+              options: [
+                { id: 's100', label: { en: '100%', km: '100%', zh: '全糖' }, delta: 0 },
+                { id: 's50', label: { en: '50%', km: '50%', zh: '半糖' }, delta: 0 },
+                { id: 's25', label: { en: '25%', km: '25%', zh: '微糖' }, delta: 0 },
+                { id: 's0', label: { en: '0%', km: '0%', zh: '无糖' }, delta: 0 },
+              ],
+            }
+          );
+          renderModifiers();
+        });
+
+        document.getElementById('mi-preset-toppings')?.addEventListener('click', () => {
+          modifierGroups.push({
+            id: `top_${Date.now()}`,
+            label: { en: 'Toppings & Milk', km: 'បន្ថែម', zh: '加料与奶' },
+            options: [
+              { id: 't0', label: { en: 'Standard', km: 'ធម្មតា', zh: '标准' }, delta: 0 },
+              { id: 't1', label: { en: 'Oat Milk', km: 'ទឹកដោះគោអូត', zh: '燕麦奶' }, delta: 0.6 },
+              { id: 't2', label: { en: 'Extra Espresso Shot', km: 'បន្ថែមកាហ្វេ', zh: '加浓缩' }, delta: 0.75 },
+              { id: 't3', label: { en: 'Brown Sugar Boba', km: 'គុជស្ករត្នោត', zh: '黑糖珍珠' }, delta: 0.5 },
+              { id: 't4', label: { en: 'Whipped Cream', km: 'ក្រែម', zh: '奶油顶' }, delta: 0.5 },
+            ],
+          });
+          renderModifiers();
         });
 
         const renderRecipe = () => {
@@ -1180,6 +1332,12 @@ export function openMenuItemModal(existing = null) {
         document.getElementById('mi-save-btn')?.addEventListener('click', () => {
           const nameEn = document.getElementById('mi-name-en').value.trim();
           if (!nameEn) return showToast('Name is required', 'warning');
+          const cleanMods = modifierGroups
+            .map((g) => ({
+              ...g,
+              options: (g.options || []).filter((o) => String(o.label?.en || o.label || '').trim().length > 0),
+            }))
+            .filter((g) => g.options.length > 0);
           store.saveMenuItem({
             id: existing?.id,
             code: document.getElementById('mi-code').value.trim() || 'ITEM',
@@ -1192,6 +1350,7 @@ export function openMenuItemModal(existing = null) {
               km: document.getElementById('mi-name-km').value.trim() || nameEn,
               zh: document.getElementById('mi-name-zh').value.trim() || nameEn,
             },
+            modifierGroups: cleanMods,
             recipe: recipe.filter((r) => r.qty > 0),
           });
           closeModal();
@@ -1354,6 +1513,349 @@ export function openAddIngredientModal() {
           });
           closeModal();
           showToast(t('savedToast'), 'success');
+        });
+      },
+    }
+  );
+}
+
+// 10. Open Shift Modal (Opening Cash Float USD + KHR)
+export function openOpenShiftModal() {
+  const t = createTranslator(store.state.lang);
+  const s = store.state.settings;
+  openModal(
+    `
+      <div class="modal-header">
+        <h2>${t('openShift')}</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal>${icon('x')}</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+        <p class="text-sm muted">Enter the starting cash inside your register drawer for this shift.</p>
+        <div class="form-grid-2">
+          <div class="field">
+            <label>Opening Float (USD)</label>
+            <input id="sh-open-usd" class="input num" type="number" step="1" min="0" value="${Number(s.openingFloatUsd) || 0}" />
+          </div>
+          <div class="field">
+            <label>Opening Float (KHR)</label>
+            <input id="sh-open-khr" class="input num" type="number" step="1000" min="0" value="${Number(s.openingFloatKhr) || 0}" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
+        <button class="btn btn-primary" id="sh-open-confirm">${icon('check', 15)} ${t('openShift')}</button>
+      </div>
+    `,
+    {
+      size: 'modal-sm',
+      onMount() {
+        document.getElementById('sh-open-confirm')?.addEventListener('click', () => {
+          store.openShift({
+            openingFloatUsd: parseFloat(document.getElementById('sh-open-usd').value) || 0,
+            openingFloatKhr: parseFloat(document.getElementById('sh-open-khr').value) || 0,
+          });
+          closeModal();
+          showToast('Shift opened!', 'success');
+        });
+      },
+    }
+  );
+}
+
+// 11. Printable 80mm Shift Closing Z-Report HTML + Modal
+export function buildZReportHtml(shift) {
+  const s = store.state.settings;
+  const diffUsd = Number(shift.diffUsd || 0);
+  const diffKhr = Number(shift.diffKhr || 0);
+  return `
+    <div class="receipt-paper">
+      <div class="receipt-center">
+        <div class="receipt-logo-wrap">
+          <img src="./icons/logo-7teen-receipt.png" alt="7Teen Café" class="receipt-logo" />
+        </div>
+        <div style="font-size:15px;font-weight:700">${escapeHtml(s.storeName)}</div>
+        <div style="font-size:13px;font-weight:700;margin-top:2px">*** DAILY SHIFT Z-REPORT ***</div>
+      </div>
+      <hr class="receipt-hr" />
+      <div class="receipt-row"><span>Opened By:</span><span>${escapeHtml(shift.openedBy)}</span></div>
+      <div class="receipt-row"><span>Closed By:</span><span>${escapeHtml(shift.closedBy)}</span></div>
+      <div class="receipt-row"><span>Opened:</span><span>${formatDateTime(shift.openedAt)}</span></div>
+      <div class="receipt-row"><span>Closed:</span><span>${formatDateTime(shift.closedAt)}</span></div>
+      <hr class="receipt-hr" />
+      <div class="receipt-row"><span>Paid Orders</span><span class="num fw-700">${shift.orderCount}</span></div>
+      <div class="receipt-row"><span>Voided Orders</span><span class="num">${shift.voidCount}</span></div>
+      <div class="receipt-row"><span>Discounts</span><span class="num">-${formatUsd(shift.discountTotalUsd || 0)}</span></div>
+      <hr class="receipt-hr" />
+      <div class="receipt-row"><span>Cash Sales (USD)</span><span class="num">${formatUsd(shift.cashSalesUsd || 0)}</span></div>
+      <div class="receipt-row"><span>Cash Sales (KHR)</span><span class="num">${formatKhr(shift.cashSalesKhr || 0)}</span></div>
+      <div class="receipt-row"><span>KHQR / ABA</span><span class="num">${formatUsd(shift.khqrSalesUsd || 0)}</span></div>
+      <div class="receipt-row"><span>Card</span><span class="num">${formatUsd(shift.cardSalesUsd || 0)}</span></div>
+      <div class="receipt-row" style="font-weight:700;font-size:14px;margin-top:4px">
+        <span>TOTAL SALES</span>
+        <span class="num">${formatUsd(shift.totalSalesUsd || 0)}</span>
+      </div>
+      <hr class="receipt-hr" />
+      <div class="receipt-row"><span>Opening Float</span><span class="num">${formatUsd(shift.openingFloatUsd)} / ${formatKhr(shift.openingFloatKhr)}</span></div>
+      <div class="receipt-row" style="font-weight:700"><span>Expected USD</span><span class="num">${formatUsd(shift.expectedUsd)}</span></div>
+      <div class="receipt-row"><span>Counted USD</span><span class="num">${formatUsd(shift.countedUsd)}</span></div>
+      <div class="receipt-row" style="font-weight:700"><span>USD Variance</span><span class="num">${diffUsd >= 0 ? '+' : ''}${formatUsd(diffUsd)}</span></div>
+      <div class="receipt-row" style="font-weight:700;margin-top:4px"><span>Expected KHR</span><span class="num">${formatKhr(shift.expectedKhr)}</span></div>
+      <div class="receipt-row"><span>Counted KHR</span><span class="num">${formatKhr(shift.countedKhr)}</span></div>
+      <div class="receipt-row" style="font-weight:700"><span>KHR Variance</span><span class="num">${diffKhr >= 0 ? '+' : ''}${formatKhr(diffKhr)}</span></div>
+      ${shift.note ? `<hr class="receipt-hr" /><div class="receipt-center" style="font-size:11px">Note: ${escapeHtml(shift.note)}</div>` : ''}
+      <hr class="receipt-hr" />
+      <div class="receipt-center" style="font-size:11px;margin-top:8px">Cashier Signature: ______________</div>
+    </div>
+  `;
+}
+
+export function openZReportModal(shift) {
+  const t = createTranslator(store.state.lang);
+  const printerCfg = loadPrinterConfig();
+  const printLabel = `Print ${printerCfg.paperWidth || 80}mm Z-Report`;
+
+  openModal(
+    `
+      <div class="modal-header">
+        <h2>${t('zReportTitle')}</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal>${icon('x')}</button>
+      </div>
+      <div class="modal-body" style="background:var(--bg-canvas)">
+        <div id="zreport-preview-area">${buildZReportHtml(shift)}</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>${t('close')}</button>
+        <button class="btn btn-primary" id="do-print-zreport">${icon('printer', 16)} ${escapeHtml(printLabel)}</button>
+      </div>
+    `,
+    {
+      onMount() {
+        document.getElementById('do-print-zreport')?.addEventListener('click', async () => {
+          const btn = document.getElementById('do-print-zreport');
+          if (btn) btn.disabled = true;
+          const area = document.getElementById('zreport-preview-area');
+          const res = await printViaConfiguredPrinter({
+            order: shift,
+            mode: 'zreport',
+            settings: store.state.settings,
+            lang: store.state.lang,
+            t,
+            htmlFallback: area?.innerHTML || '',
+          });
+          if (btn) btn.disabled = false;
+          if (!res.ok) showToast(res.error || 'Print failed', 'error');
+          else if (res.transport !== 'browser') showToast(`Z-Report printed via ${res.transport.toUpperCase()}!`, 'success');
+        });
+      },
+    }
+  );
+}
+
+// 12. Close Shift & Cash Drawer Count Modal
+export function openCloseShiftModal() {
+  const t = createTranslator(store.state.lang);
+  const m = store.getShiftLiveMetrics();
+  let countedUsd = m.expectedUsd;
+  let countedKhr = m.expectedKhr;
+
+  const renderVarianceHtml = () => {
+    const dUsd = Number((countedUsd - m.expectedUsd).toFixed(2));
+    const dKhr = Math.round(countedKhr - m.expectedKhr);
+    const balanced = Math.abs(dUsd) < 0.01 && Math.abs(dKhr) < 100;
+    const isShort = dUsd < -0.01 || dKhr < -100;
+    return `
+      <div class="change-box ${isShort ? 'short' : 'ok'}" style="margin-top:4px">
+        <span>${balanced ? 'Drawer Balanced' : isShort ? 'Cash Short' : 'Cash Over'}</span>
+        <span class="num">${dUsd >= 0 ? '+' : ''}${formatUsd(dUsd)} / ${dKhr >= 0 ? '+' : ''}${formatKhr(dKhr)}</span>
+      </div>
+    `;
+  };
+
+  openModal(
+    `
+      <div class="modal-header">
+        <h2>${t('closeShift')} &amp; Z-Report</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal>${icon('x')}</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card card-pad" style="background:var(--bg-subtle);padding:12px">
+          <div class="totals-list" style="gap:6px;font-size:13px">
+            <div class="totals-row"><span>Orders Paid / Voided</span><span class="num fw-700">${m.orderCount} / ${m.voidCount}</span></div>
+            <div class="totals-row"><span>Total Shift Sales</span><span class="num fw-700">${formatUsd(m.totalSalesUsd)}</span></div>
+            <div class="totals-row"><span>Expected Cash Drawer (USD)</span><span class="num fw-700" style="color:var(--primary)">${formatUsd(m.expectedUsd)}</span></div>
+            <div class="totals-row"><span>Expected Cash Drawer (KHR)</span><span class="num fw-700" style="color:var(--primary)">${formatKhr(m.expectedKhr)}</span></div>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label>Actual Counted Cash (USD)</label>
+            <input id="sh-close-usd" class="input num" type="number" step="0.25" min="0" value="${m.expectedUsd.toFixed(2)}" />
+          </div>
+          <div class="field">
+            <label>Actual Counted Cash (KHR)</label>
+            <input id="sh-close-khr" class="input num" type="number" step="100" min="0" value="${m.expectedKhr}" />
+          </div>
+        </div>
+
+        <div id="sh-variance-slot">${renderVarianceHtml()}</div>
+
+        <div class="field">
+          <label>Closing Note (Optional)</label>
+          <input id="sh-close-note" class="input" placeholder="e.g. Evening handover, paid ice delivery..." />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
+        <button class="btn btn-primary" id="sh-close-confirm">${icon('printer', 15)} Close Shift &amp; Print Z-Report</button>
+      </div>
+    `,
+    {
+      onMount() {
+        const uEl = document.getElementById('sh-close-usd');
+        const kEl = document.getElementById('sh-close-khr');
+        const slot = document.getElementById('sh-variance-slot');
+        const update = () => {
+          countedUsd = parseFloat(uEl?.value) || 0;
+          countedKhr = parseFloat(kEl?.value) || 0;
+          if (slot) slot.innerHTML = renderVarianceHtml();
+        };
+        uEl?.addEventListener('input', update);
+        kEl?.addEventListener('input', update);
+
+        document.getElementById('sh-close-confirm')?.addEventListener('click', () => {
+          const note = document.getElementById('sh-close-note')?.value || '';
+          const closed = store.closeShift({ countedUsd, countedKhr, note });
+          closeModal();
+          showToast('Shift closed & Z-Report saved!', 'success');
+          openZReportModal(closed);
+        });
+      },
+    }
+  );
+}
+
+// 13. Customer Loyalty Stamps Lookup & Member Attach Modal (Buy N Get 1 Free)
+export function openLoyaltyMemberModal() {
+  const t = createTranslator(store.state.lang);
+  const target = Math.max(2, Number(store.state.settings.loyaltyTarget) || 10);
+  const currentPhone = store.ui.memberPhone || '';
+  let phoneVal = currentPhone;
+
+  const renderMemberPreview = (phone) => {
+    const clean = String(phone || '').replace(/[^\d+]/g, '');
+    if (clean.length < 6) {
+      return `<div class="text-xs muted" style="text-align:center;padding:12px">Enter customer phone (e.g. 012345678) to check or create a stamp card.</div>`;
+    }
+    const existing = store.findLoyaltyMember(clean);
+    const stamps = existing?.stamps || 0;
+    const ready = stamps >= target;
+    const dots = Array.from({ length: target })
+      .map((_, i) => `<span class="stamp-dot ${i < stamps ? 'filled' : ''}">${i < stamps ? '★' : i + 1}</span>`)
+      .join('');
+    return `
+      <div class="card card-pad" style="background:var(--bg-subtle);padding:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div>
+            <div class="fw-700">${existing ? escapeHtml(existing.name || existing.phone) : 'New Loyalty Member'}</div>
+            <div class="text-xs muted num">${escapeHtml(clean)}</div>
+          </div>
+          <span class="badge ${ready ? 'badge-success' : 'badge-primary'} num">${stamps} / ${target} ${t('stamps')}</span>
+        </div>
+        <div class="stamp-grid">${dots}</div>
+        ${
+          ready
+            ? `<div class="text-xs fw-700" style="color:var(--success);margin-top:8px;text-align:center">🎉 Eligible for 1 FREE Drink on this order!</div>`
+            : `<div class="text-xs muted" style="margin-top:8px;text-align:center">${target - stamps} more drink(s) until a FREE drink!</div>`
+        }
+      </div>
+    `;
+  };
+
+  openModal(
+    `
+      <div class="modal-header">
+        <h2>${t('loyaltyTitle')} (Buy ${target} Get 1 Free)</h2>
+        <button class="btn btn-ghost btn-icon" data-close-modal>${icon('x')}</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+        <div class="form-grid-2">
+          <div class="field">
+            <label>Customer Phone</label>
+            <input id="loy-phone" class="input num" type="tel" value="${escapeHtml(phoneVal)}" placeholder="012 345 678" autofocus />
+          </div>
+          <div class="field">
+            <label>Name (Optional)</label>
+            <input id="loy-name" class="input" value="${escapeHtml(store.findLoyaltyMember(phoneVal)?.name || '')}" placeholder="e.g. Dara" />
+          </div>
+        </div>
+        <div id="loy-preview">${renderMemberPreview(phoneVal)}</div>
+        ${
+          store.state.loyaltyMembers?.length
+            ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+                 <span class="text-xs muted">Recent:</span>
+                 ${store.state.loyaltyMembers
+                   .slice(0, 4)
+                   .map(
+                     (m) => `<button type="button" class="btn btn-ghost btn-sm num" data-loy-pick="${escapeHtml(m.phone)}">${escapeHtml(m.name || m.phone)} (${m.stamps}/${target})</button>`
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
+        <div id="loy-err" class="text-xs" style="color:var(--danger);min-height:14px"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between">
+        <div>
+          ${currentPhone ? `<button type="button" class="btn btn-danger-soft btn-sm" id="loy-detach-btn">Remove</button>` : ''}
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-secondary" data-close-modal>${t('cancel')}</button>
+          <button type="button" class="btn btn-primary" id="loy-attach-btn">${icon('star', 15)} Attach to Order</button>
+        </div>
+      </div>
+    `,
+    {
+      size: 'modal-sm',
+      onMount(root) {
+        const phoneInput = document.getElementById('loy-phone');
+        const nameInput = document.getElementById('loy-name');
+        const preview = document.getElementById('loy-preview');
+        const errEl = document.getElementById('loy-err');
+
+        const refresh = () => {
+          phoneVal = phoneInput?.value || '';
+          const found = store.findLoyaltyMember(phoneVal);
+          if (found && nameInput && !nameInput.value) nameInput.value = found.name || '';
+          if (preview) preview.innerHTML = renderMemberPreview(phoneVal);
+          if (errEl) errEl.textContent = '';
+        };
+
+        phoneInput?.addEventListener('input', refresh);
+        root.querySelectorAll('[data-loy-pick]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (phoneInput) phoneInput.value = btn.dataset.loyPick;
+            const found = store.findLoyaltyMember(btn.dataset.loyPick);
+            if (nameInput) nameInput.value = found?.name || '';
+            refresh();
+          });
+        });
+
+        document.getElementById('loy-detach-btn')?.addEventListener('click', () => {
+          store.detachLoyaltyMember();
+          closeModal();
+          showToast('Customer loyalty detached', 'warning');
+        });
+
+        document.getElementById('loy-attach-btn')?.addEventListener('click', () => {
+          const res = store.attachLoyaltyMember(phoneInput?.value || '', nameInput?.value || '');
+          if (!res.ok) {
+            if (errEl) errEl.textContent = res.error;
+            return;
+          }
+          closeModal();
+          showToast(`Loyalty attached (${res.member.stamps}/${target} stamps)`, 'success');
         });
       },
     }

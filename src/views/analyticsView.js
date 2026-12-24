@@ -50,16 +50,45 @@ export function renderAnalyticsView(container) {
     paySums[m] = (paySums[m] || 0) + o.total;
   });
 
-  // Top sellers
+  // Top sellers + Recipe COGS & Gross Profit Margin
+  const menuMap = Object.fromEntries(state.menu.map((m) => [m.id, m]));
+  let weekCogs = 0;
+  let todayCogs = 0;
   const itemStats = new Map();
+
+  const orderCogs = (o) =>
+    (o.items || []).reduce((sum, it) => {
+      const m = menuMap[it.itemId];
+      return sum + store.computeItemCogs(m) * (Number(it.qty) || 1);
+    }, 0);
+
+  todayOrders.forEach((o) => {
+    todayCogs += orderCogs(o);
+  });
+
   weekOrders.forEach((o) => {
+    weekCogs += orderCogs(o);
     o.items.forEach((it) => {
-      const prev = itemStats.get(it.itemId) || { label: getLocalized(it.name, lang), qty: 0, value: 0 };
+      const m = menuMap[it.itemId];
+      const unitCogs = store.computeItemCogs(m);
+      const prev = itemStats.get(it.itemId) || {
+        label: getLocalized(it.name, lang),
+        qty: 0,
+        value: 0,
+        cogs: 0,
+      };
       prev.qty += it.qty;
       prev.value += it.qty * it.unitPrice;
+      prev.cogs += it.qty * unitCogs;
       itemStats.set(it.itemId, prev);
     });
   });
+
+  const weekProfit = Math.max(0, weekRev - weekCogs);
+  const weekMarginPct = weekRev > 0 ? Math.round((weekProfit / weekRev) * 100) : 0;
+  const todayProfit = Math.max(0, todayRev - todayCogs);
+  const showProfitCogs = store.hasFeature('profitCogs');
+
   const topItems = Array.from(itemStats.values())
     .sort((a, b) => b.value - a.value)
     .slice(0, 6);
@@ -91,22 +120,34 @@ export function renderAnalyticsView(container) {
         <div class="kpi-card">
           <span class="kpi-label">${t('todayRevenue')}</span>
           <span class="kpi-value num">${formatUsd(todayRev)}</span>
-          <span class="kpi-sub num">${formatKhr(todayRev, rate)}</span>
+          <span class="kpi-sub num">${formatKhr(todayRev, rate)}${showProfitCogs ? ` · Profit ${formatUsd(todayProfit)}` : ''}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">${t('weekRevenue')}</span>
           <span class="kpi-value num">${formatUsd(weekRev)}</span>
           <span class="kpi-sub num">${formatKhr(weekRev, rate)}</span>
         </div>
-        <div class="kpi-card">
-          <span class="kpi-label">${t('ordersCount')}</span>
-          <span class="kpi-value num">${weekOrders.length}</span>
-          <span class="kpi-sub">Today: ${todayOrders.length}</span>
-        </div>
+        ${
+          showProfitCogs
+            ? `
+              <div class="kpi-card">
+                <span class="kpi-label">${t('grossProfit7d')}</span>
+                <span class="kpi-value num" style="color:var(--success)">${formatUsd(weekProfit)}</span>
+                <span class="kpi-sub num">${t('recipeCogs')}: ${formatUsd(weekCogs)} · <strong>${weekMarginPct}% margin</strong></span>
+              </div>
+            `
+            : `
+              <div class="kpi-card">
+                <span class="kpi-label">${t('ordersCount')}</span>
+                <span class="kpi-value num">${weekOrders.length}</span>
+                <span class="kpi-sub">Today: ${todayOrders.length}</span>
+              </div>
+            `
+        }
         <div class="kpi-card">
           <span class="kpi-label">${t('avgOrder')}</span>
           <span class="kpi-value num">${formatUsd(avgOrder)}</span>
-          <span class="kpi-sub num">${formatKhr(avgOrder, rate)}</span>
+          <span class="kpi-sub num">${weekOrders.length} orders · Today: ${todayOrders.length}</span>
         </div>
       </div>
 
@@ -131,8 +172,26 @@ export function renderAnalyticsView(container) {
 
       <div class="charts-grid">
         <div class="chart-card">
-          <h3>${t('topSellers')}</h3>
+          <h3>${t('topSellers')}${showProfitCogs ? ' &amp; Profit Margin' : ''}</h3>
           ${renderHorizontalBars(topItems)}
+          ${
+            showProfitCogs && topItems.length
+              ? `<div style="margin-top:10px;border-top:1px solid var(--border-subtle);padding-top:10px;display:flex;flex-direction:column;gap:6px">
+                   ${topItems
+                     .map((it) => {
+                       const prof = Math.max(0, it.value - it.cogs);
+                       const mPct = it.value > 0 ? Math.round((prof / it.value) * 100) : 0;
+                       return `
+                         <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
+                           <span class="truncate fw-600">${escapeHtml(it.label)}</span>
+                           <span class="num muted">COGS ${formatUsd(it.cogs)} · <strong style="color:var(--success)">+${formatUsd(prof)} (${mPct}%)</strong></span>
+                         </div>
+                       `;
+                     })
+                     .join('')}
+                 </div>`
+              : ''
+          }
         </div>
         <div class="chart-card">
           <h3>${t('peakHours')}</h3>

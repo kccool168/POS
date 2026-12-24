@@ -4,7 +4,13 @@ import { createTranslator } from '../data/i18n.js';
 import { escapeHtml, formatKhr, formatUsd, getLocalized } from '../utils/format.js';
 import { icon } from '../utils/icons.js';
 import { loadPrinterConfig } from '../utils/printer.js';
-import { openCheckoutModal, openModifierModal, openReceiptModal, showToast } from '../components/modals.js';
+import {
+  openCheckoutModal,
+  openLoyaltyMemberModal,
+  openModifierModal,
+  openReceiptModal,
+  showToast,
+} from '../components/modals.js';
 
 const GRID_MODE_KEY = '7teenpos_grid_mode';
 
@@ -95,12 +101,19 @@ export function renderPosView(container) {
   const cartItemCount = ui.cart.reduce((s, l) => s + l.qty, 0);
   const totals = store.getCartTotals();
 
+  const loyaltyEnabled = store.hasFeature('loyalty');
+  const loyaltyTarget = Math.max(2, Number(state.settings.loyaltyTarget) || 10);
+  const attachedMember = loyaltyEnabled && ui.memberPhone ? store.findLoyaltyMember(ui.memberPhone) : null;
+  const canRedeemLoyalty = Boolean(attachedMember && (attachedMember.stamps || 0) >= loyaltyTarget);
+
   const completeAndShowReceipt = (payment) => {
     const order = store.createOrder({
       items: ui.cart,
       orderType: ui.orderType,
       tableCode: ui.selectedTableCode,
       discountPct: ui.discountPct,
+      memberPhone: ui.memberPhone,
+      loyaltyRedeem: ui.loyaltyRedeem,
       source: 'pos',
       payment,
     });
@@ -292,6 +305,37 @@ export function renderPosView(container) {
                     )
                     .join('')}
                 </select>
+              `
+              : ''
+          }
+
+          ${
+            loyaltyEnabled
+              ? `
+                <div class="loyalty-cart-bar">
+                  <button type="button" class="btn ${attachedMember ? 'btn-primary' : 'btn-secondary'} btn-sm" id="cart-loyalty-btn" style="flex:1;justify-content:space-between">
+                    <span style="display:inline-flex;align-items:center;gap:5px">
+                      ${icon('star', 13)}
+                      ${
+                        attachedMember
+                          ? escapeHtml(attachedMember.name || attachedMember.phone)
+                          : t('loyaltyAddMember')
+                      }
+                    </span>
+                    ${
+                      attachedMember
+                        ? `<span class="num" style="font-weight:800">${attachedMember.stamps}/${loyaltyTarget} ★</span>`
+                        : `<span class="text-xs" style="opacity:0.75">Buy ${loyaltyTarget} Get 1</span>`
+                    }
+                  </button>
+                  ${
+                    canRedeemLoyalty
+                      ? `<button type="button" class="btn ${ui.loyaltyRedeem ? 'btn-success' : 'btn-secondary'} btn-sm" id="cart-loyalty-redeem">
+                           ${ui.loyaltyRedeem ? '✓ Free Drink ON' : 'Redeem Free'}
+                         </button>`
+                      : ''
+                  }
+                </div>
               `
               : ''
           }
@@ -530,6 +574,15 @@ export function renderPosView(container) {
     btn.addEventListener('click', () => store.recallHeldOrder(btn.dataset.recallHold));
   });
 
+  container.querySelector('#cart-loyalty-btn')?.addEventListener('click', () => {
+    openLoyaltyMemberModal();
+  });
+
+  container.querySelector('#cart-loyalty-redeem')?.addEventListener('click', () => {
+    const active = store.toggleLoyaltyRedeem();
+    showToast(active ? 'Free drink loyalty reward applied!' : 'Loyalty reward removed', 'success');
+  });
+
   container.querySelector('#btn-send-kitchen')?.addEventListener('click', () => {
     if (!ui.cart.length) return;
     const order = store.createOrder({
@@ -537,6 +590,8 @@ export function renderPosView(container) {
       orderType: ui.orderType,
       tableCode: ui.selectedTableCode,
       discountPct: ui.discountPct,
+      memberPhone: ui.memberPhone,
+      loyaltyRedeem: ui.loyaltyRedeem,
       source: 'pos',
       payment: null,
     });

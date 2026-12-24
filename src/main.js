@@ -62,13 +62,17 @@ function renderApp() {
   }
 
   // Standalone Customer-Facing Counter Screen & Order Queue (#display)
-  if (ui.route === 'display') {
+  if (ui.route === 'display' && store.hasFeature('customerDisplay')) {
     renderCustomerDisplayView(appEl);
     return;
   }
 
   const activeStaff = store.getActiveStaff();
   const perms = store.getPermissions(activeStaff.role);
+  const enabledNavItems = NAV_ITEMS.filter((item) => store.hasFeature(item.id));
+  if (!store.hasFeature(ui.route) && ui.route !== 'qrOrder') {
+    ui.route = 'pos';
+  }
   const initials = activeStaff.name.split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase();
   const kdsCount = store.getActiveKitchenCount();
   const lowStockCount = store.getLowStockCount();
@@ -80,7 +84,7 @@ function renderApp() {
           <img src="./icons/logo-7teen.png" alt="7Teen Café" />
         </button>
         <div class="nav-items">
-          ${NAV_ITEMS.map((item) => {
+          ${enabledNavItems.map((item) => {
             const allowed = perms.tabs.includes(item.id);
             const active = ui.route === item.id;
             const badge =

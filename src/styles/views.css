@@ -688,3 +688,55 @@
   background: var(--primary);
   color: #fff;
 }
+
+/* Loyalty Stamps Bar & Card */
+.loyalty-cart-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.stamp-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.stamp-dot {
+  height: 32px;
+  border-radius: 9px;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stamp-dot.filled {
+  border-style: solid;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+}
+
+/* Super-Admin Dynamic Merchant Module Grid */
+.sa-module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+.sa-module-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  cursor: pointer;
+}
+.sa-module-item.core {
+  opacity: 0.78;
+}

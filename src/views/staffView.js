@@ -6,8 +6,11 @@ import { escapeHtml, formatDateTime, formatKhr, formatTime, formatUsd, getLocali
 import { icon } from '../utils/icons.js';
 import {
   openClockInOutModal,
+  openCloseShiftModal,
+  openOpenShiftModal,
   openStaffEditorModal,
   openStaffSwitchModal,
+  openZReportModal,
   showToast,
 } from '../components/modals.js';
 
@@ -214,20 +217,99 @@ export function renderStaffView(container) {
                 .join('')}
             </div>
 
-            <div class="card card-pad" style="max-width:520px">
-              <h3 style="margin-bottom:12px">${t('shiftSummary')}</h3>
-              <div class="totals-list" style="gap:9px;font-size:13px">
-                <div class="totals-row"><span>${t('openingFloat')}</span><span class="num fw-600">${formatUsd(floatUsd)} + ${formatKhr(floatKhr)}</span></div>
-                <div class="totals-row"><span>${t('cashSalesUsd')}</span><span class="num fw-600">${formatUsd(cashUsd)}</span></div>
-                <div class="totals-row"><span>${t('cashSalesKhr')}</span><span class="num fw-600">${formatKhr(cashKhr)}</span></div>
-                <div class="totals-row"><span>${t('khqrSales')}</span><span class="num fw-600">${formatUsd(khqrSum)}</span></div>
-                <div class="totals-row"><span>${t('cardSales')}</span><span class="num fw-600">${formatUsd(cardSum)}</span></div>
-                <div class="totals-row grand" style="font-size:15.5px">
-                  <span>${t('expectedDrawer')}</span>
-                  <span class="num">${formatUsd(floatUsd + cashUsd)} + ${formatKhr(floatKhr + cashKhr)}</span>
-                </div>
-              </div>
-            </div>
+            ${
+              store.hasFeature('shiftZReport')
+                ? (() => {
+                    const activeShift = state.activeShift;
+                    const sm = store.getShiftLiveMetrics(activeShift);
+                    const history = state.shiftHistory || [];
+                    return `
+                      <div class="charts-grid" style="grid-template-columns:1fr 1.25fr">
+                        <div class="card card-pad">
+                          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+                            <div>
+                              <h3>${t('shiftSummary')}</h3>
+                              <div class="text-xs muted" style="margin-top:2px">
+                                ${
+                                  activeShift
+                                    ? `<span style="color:var(--success);font-weight:700">● Shift Open</span> since ${formatTime(activeShift.openedAt)} by ${escapeHtml(activeShift.openedBy)}`
+                                    : 'No active shift opened yet (showing today totals)'
+                                }
+                              </div>
+                            </div>
+                            <div style="display:flex;gap:6px">
+                              ${
+                                !activeShift
+                                  ? `<button type="button" class="btn btn-primary btn-sm" id="btn-open-shift">${icon('check', 14)} ${t('openShift')}</button>`
+                                  : ''
+                              }
+                              <button type="button" class="btn ${activeShift ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btn-close-shift">
+                                ${icon('printer', 14)} ${t('closeShift')}
+                              </button>
+                            </div>
+                          </div>
+                          <div class="totals-list" style="gap:8px;font-size:13px">
+                            <div class="totals-row"><span>${t('openingFloat')}</span><span class="num fw-600">${formatUsd(sm.openingFloatUsd)} + ${formatKhr(sm.openingFloatKhr)}</span></div>
+                            <div class="totals-row"><span>${t('cashSalesUsd')}</span><span class="num fw-600">${formatUsd(sm.cashSalesUsd)}</span></div>
+                            <div class="totals-row"><span>${t('cashSalesKhr')}</span><span class="num fw-600">${formatKhr(sm.cashSalesKhr)}</span></div>
+                            <div class="totals-row"><span>${t('khqrSales')}</span><span class="num fw-600">${formatUsd(sm.khqrSalesUsd)}</span></div>
+                            <div class="totals-row"><span>${t('cardSales')}</span><span class="num fw-600">${formatUsd(sm.cardSalesUsd)}</span></div>
+                            <div class="totals-row grand" style="font-size:15.5px">
+                              <span>${t('expectedDrawer')}</span>
+                              <span class="num">${formatUsd(sm.expectedUsd)} + ${formatKhr(sm.expectedKhr)}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="card card-pad">
+                          <h3 style="margin-bottom:12px">${t('zReportHistory')} (${history.length})</h3>
+                          ${
+                            history.length === 0
+                              ? `<div class="text-sm muted" style="padding:18px 0">Close a shift to generate and print your first 80mm Z-Report.</div>`
+                              : `<div class="table-wrap" style="border:0">
+                                   <table class="data-table">
+                                     <thead>
+                                       <tr>
+                                         <th>Closed</th>
+                                         <th>Staff</th>
+                                         <th style="text-align:right">Sales</th>
+                                         <th style="text-align:right">Variance</th>
+                                         <th style="text-align:right">Z-Report</th>
+                                       </tr>
+                                     </thead>
+                                     <tbody>
+                                       ${history
+                                         .slice(0, 8)
+                                         .map((sh) => {
+                                           const isShort = sh.diffUsd < -0.01 || sh.diffKhr < -100;
+                                           const balanced = Math.abs(sh.diffUsd) < 0.01 && Math.abs(sh.diffKhr) < 100;
+                                           return `
+                                             <tr>
+                                               <td class="text-xs num">${formatDateTime(sh.closedAt)}</td>
+                                               <td class="text-xs fw-600">${escapeHtml(sh.closedBy)}</td>
+                                               <td class="num fw-700" style="text-align:right">${formatUsd(sh.totalSalesUsd)}</td>
+                                               <td style="text-align:right">
+                                                 <span class="badge ${balanced ? 'badge-success' : isShort ? 'badge-danger' : 'badge-warning'} num">
+                                                   ${balanced ? 'OK' : `${sh.diffUsd >= 0 ? '+' : ''}${formatUsd(sh.diffUsd)}`}
+                                                 </span>
+                                               </td>
+                                               <td style="text-align:right">
+                                                 <button type="button" class="btn btn-secondary btn-sm" data-view-zreport="${sh.id}">${icon('printer', 13)} Print</button>
+                                               </td>
+                                             </tr>
+                                           `;
+                                         })
+                                         .join('')}
+                                     </tbody>
+                                   </table>
+                                 </div>`
+                          }
+                        </div>
+                      </div>
+                    `;
+                  })()
+                : ''
+            }
           `
           : activeTab === 'attendance'
           ? `
@@ -454,6 +536,14 @@ export function renderStaffView(container) {
   container.querySelector('#btn-clock-inout-2')?.addEventListener('click', () => openClockInOutModal());
   container.querySelector('#btn-switch-staff')?.addEventListener('click', () => openStaffSwitchModal());
   container.querySelector('#btn-add-staff')?.addEventListener('click', () => openStaffEditorModal(null));
+  container.querySelector('#btn-open-shift')?.addEventListener('click', () => openOpenShiftModal());
+  container.querySelector('#btn-close-shift')?.addEventListener('click', () => openCloseShiftModal());
+  container.querySelectorAll('[data-view-zreport]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sh = (state.shiftHistory || []).find((x) => x.id === btn.dataset.viewZreport);
+      if (sh) openZReportModal(sh);
+    });
+  });
 
   container.querySelectorAll('[data-staff-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {

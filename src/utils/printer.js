@@ -290,6 +290,43 @@ export async function renderReceiptCanvasPng({ order, mode = 'customer', setting
     y += qrSize + 12;
     addCentered('Auto-cut & Khmer bitmap OK!', 20, true);
     addSpace(18);
+  } else if (mode === 'zreport' && order) {
+    // Shift Closing 80mm Z-Report (order parameter holds the closed shift object)
+    await addBrandLogo();
+    addCentered(settings.storeName || '7Teen Café', 28, true);
+    addCentered('DAILY SHIFT Z-REPORT', 24, true);
+    addDivider(true);
+    addRow('Opened By', order.openedBy || '', 20, false);
+    addRow('Closed By', order.closedBy || '', 20, true);
+    addRow('Opened', formatDateTime(order.openedAt), 19, false);
+    addRow('Closed', formatDateTime(order.closedAt), 19, false);
+    addDivider();
+    addRow('Paid Orders', String(order.orderCount || 0), 22, true);
+    addRow('Voided Orders', String(order.voidCount || 0), 21, false);
+    addRow('Discounts', `-${formatUsd(order.discountTotalUsd || 0)}`, 21, false);
+    addDivider();
+    addRow('Cash Sales (USD)', formatUsd(order.cashSalesUsd || 0), 21, false);
+    addRow('Cash Sales (KHR)', formatKhr(order.cashSalesKhr || 0), 21, false);
+    addRow('KHQR / ABA Sales', formatUsd(order.khqrSalesUsd || 0), 21, false);
+    addRow('Card Sales', formatUsd(order.cardSalesUsd || 0), 21, false);
+    addRow('TOTAL SALES', formatUsd(order.totalSalesUsd || 0), 26, true);
+    addDivider(true);
+    addRow('Opening Float', `${formatUsd(order.openingFloatUsd || 0)}`, 20, false);
+    addRow('Opening Float (KHR)', formatKhr(order.openingFloatKhr || 0), 20, false);
+    addRow('Expected USD', formatUsd(order.expectedUsd || 0), 21, true);
+    addRow('Counted USD', formatUsd(order.countedUsd || 0), 21, true);
+    addRow('USD Variance', `${order.diffUsd >= 0 ? '+' : ''}${formatUsd(order.diffUsd || 0)}`, 22, true);
+    addSpace(4);
+    addRow('Expected KHR', formatKhr(order.expectedKhr || 0), 21, true);
+    addRow('Counted KHR', formatKhr(order.countedKhr || 0), 21, true);
+    addRow('KHR Variance', `${order.diffKhr >= 0 ? '+' : ''}${formatKhr(order.diffKhr || 0)}`, 22, true);
+    if (order.note) {
+      addDivider();
+      addCentered(`Note: ${order.note}`, 20, false);
+    }
+    addDivider();
+    addCentered('Verified & Signed: ______________', 20, false);
+    addSpace(20);
   } else if (mode === 'labels') {
     const stickers = [];
     (order.items || []).forEach((it) => {

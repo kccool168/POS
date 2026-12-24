@@ -24,10 +24,12 @@ import {
   sendTelegramDailySummary,
   sendTelegramTest,
 } from '../utils/telegram.js';
+import { MERCHANT_MODULES, PLAN_PRESETS } from '../data/entitlements.js';
 
 let cachedBtDevices = [];
 let cachedUsbDevices = [];
 let cachedWinPrinters = [];
+let superAdminUnlocked = false;
 let updateState = {
   checking: false,
   downloading: false,
@@ -527,84 +529,96 @@ export function renderSettingsView(container) {
         </div>
 
         <!-- Customer-Facing Counter Screen (#display) Card -->
-        <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('tv', 18)} ${t('customerDisplay')}</h3>
-            <span class="badge badge-primary">Live Queue + KHQR</span>
-          </div>
-          <p class="text-sm muted">
-            Show live <strong>Preparing / Ready</strong> pickup numbers, customer cart totals, and your scannable <strong>ABA / KHQR</strong> on a second monitor, spare tablet, or counter phone.
-          </p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-launch-display">${icon('tv', 14)} Open Customer Screen</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-open-display-window">${icon('qr', 14)} Open in New Window</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-display-url">${icon('copy', 14)} Copy Link</button>
-          </div>
-          <div class="text-xs muted" style="word-break:break-all;background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:8px;padding:7px 9px;font-family:var(--font-mono)">
-            ${escapeHtml(displayUrl)}
-          </div>
-        </div>
+        ${
+          store.hasFeature('customerDisplay')
+            ? `
+              <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('tv', 18)} ${t('customerDisplay')}</h3>
+                  <span class="badge badge-primary">Live Queue + KHQR</span>
+                </div>
+                <p class="text-sm muted">
+                  Show live <strong>Preparing / Ready</strong> pickup numbers, customer cart totals, and your scannable <strong>ABA / KHQR</strong> on a second monitor, spare tablet, or counter phone.
+                </p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-launch-display">${icon('tv', 14)} Open Customer Screen</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-open-display-window">${icon('qr', 14)} Open in New Window</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-display-url">${icon('copy', 14)} Copy Link</button>
+                </div>
+                <div class="text-xs muted" style="word-break:break-all;background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:8px;padding:7px 9px;font-family:var(--font-mono)">
+                  ${escapeHtml(displayUrl)}
+                </div>
+              </div>
+            `
+            : ''
+        }
 
         <!-- Free Telegram Owner Alerts Card -->
-        <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('send', 17)} Telegram Owner Alerts (Free)</h3>
-            <span class="badge ${tgCfg.enabled && tgCfg.botToken && tgCfg.chatId ? 'badge-success' : 'badge-neutral'}">
-              ${tgCfg.enabled && tgCfg.botToken && tgCfg.chatId ? 'Alerts ON' : 'Off'}
-            </span>
-          </div>
-          <p class="text-xs muted">
-            Get instant Telegram notifications on your phone for <strong>voided orders</strong>, <strong>discounts</strong>, <strong>low stock</strong>, and <strong>daily sales summaries</strong>. Saved only on this device.
-          </p>
+        ${
+          store.hasFeature('telegramAlerts')
+            ? `
+              <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('send', 17)} Telegram Owner Alerts (Free)</h3>
+                  <span class="badge ${tgCfg.enabled && tgCfg.botToken && tgCfg.chatId ? 'badge-success' : 'badge-neutral'}">
+                    ${tgCfg.enabled && tgCfg.botToken && tgCfg.chatId ? 'Alerts ON' : 'Off'}
+                  </span>
+                </div>
+                <p class="text-xs muted">
+                  Get instant Telegram notifications on your phone for <strong>voided orders</strong>, <strong>discounts</strong>, <strong>low stock</strong>, <strong>shift Z-Reports</strong>, and <strong>daily sales summaries</strong>. Saved only on this device.
+                </p>
 
-          <div class="switch-row" style="padding:6px 0">
-            <div class="fw-600 text-sm">Enable Telegram Alerts</div>
-            <label class="switch">
-              <input id="tg-enabled" type="checkbox" ${tgCfg.enabled ? 'checked' : ''} />
-              <span class="switch-slider"></span>
-            </label>
-          </div>
+                <div class="switch-row" style="padding:6px 0">
+                  <div class="fw-600 text-sm">Enable Telegram Alerts</div>
+                  <label class="switch">
+                    <input id="tg-enabled" type="checkbox" ${tgCfg.enabled ? 'checked' : ''} />
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
 
-          <div class="form-grid-2">
-            <div class="field">
-              <label>Telegram Bot Token</label>
-              <input id="tg-token" class="input" type="password" value="${escapeHtml(tgCfg.botToken)}" placeholder="123456:ABC-DEF..." />
-            </div>
-            <div class="field">
-              <label>Owner Chat ID</label>
-              <input id="tg-chat" class="input num" value="${escapeHtml(tgCfg.chatId)}" placeholder="e.g. 987654321" />
-            </div>
-          </div>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label>Telegram Bot Token</label>
+                    <input id="tg-token" class="input" type="password" value="${escapeHtml(tgCfg.botToken)}" placeholder="123456:ABC-DEF..." />
+                  </div>
+                  <div class="field">
+                    <label>Owner Chat ID</label>
+                    <input id="tg-chat" class="input num" value="${escapeHtml(tgCfg.chatId)}" placeholder="e.g. 987654321" />
+                  </div>
+                </div>
 
-          <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px">
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-              <input id="tg-void" type="checkbox" ${tgCfg.notifyVoid ? 'checked' : ''} /> Voided Orders
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-              <input id="tg-disc" type="checkbox" ${tgCfg.notifyDiscount ? 'checked' : ''} /> Discounts ≥ 10%
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-              <input id="tg-low" type="checkbox" ${tgCfg.notifyLowStock ? 'checked' : ''} /> Low Stock
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-              <input id="tg-att" type="checkbox" ${tgCfg.notifyAttendance ? 'checked' : ''} /> Staff Clock-In / Out
-            </label>
-          </div>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px">
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                    <input id="tg-void" type="checkbox" ${tgCfg.notifyVoid ? 'checked' : ''} /> Voided Orders
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                    <input id="tg-disc" type="checkbox" ${tgCfg.notifyDiscount ? 'checked' : ''} /> Discounts ≥ 10%
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                    <input id="tg-low" type="checkbox" ${tgCfg.notifyLowStock ? 'checked' : ''} /> Low Stock
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                    <input id="tg-att" type="checkbox" ${tgCfg.notifyAttendance ? 'checked' : ''} /> Staff Clock-In / Out
+                  </label>
+                </div>
 
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-tg-test">${icon('send', 13)} Send Test Alert</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-tg-summary">${icon('analytics', 13)} Send Today's Sales Now</button>
-          </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-tg-test">${icon('send', 13)} Send Test Alert</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-tg-summary">${icon('analytics', 13)} Send Today's Sales Now</button>
+                </div>
 
-          <details style="font-size:12px">
-            <summary style="cursor:pointer;font-weight:600;color:var(--primary-text)">How to get your free Bot Token &amp; Chat ID (1 min)</summary>
-            <ol style="margin:6px 0 0;padding-left:18px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px">
-              <li>Open Telegram, search <strong>@BotFather</strong>, send <code>/newbot</code>, and copy the Bot Token.</li>
-              <li>Open your new bot in Telegram and tap <strong>Start</strong>.</li>
-              <li>Search <strong>@userinfobot</strong> in Telegram to see your numeric <strong>Id</strong> (Chat ID), paste both above, and tap <strong>Save</strong>.</li>
-            </ol>
-          </details>
-        </div>
+                <details style="font-size:12px">
+                  <summary style="cursor:pointer;font-weight:600;color:var(--primary-text)">How to get your free Bot Token &amp; Chat ID (1 min)</summary>
+                  <ol style="margin:6px 0 0;padding-left:18px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px">
+                    <li>Open Telegram, search <strong>@BotFather</strong>, send <code>/newbot</code>, and copy the Bot Token.</li>
+                    <li>Open your new bot in Telegram and tap <strong>Start</strong>.</li>
+                    <li>Search <strong>@userinfobot</strong> in Telegram to see your numeric <strong>Id</strong> (Chat ID), paste both above, and tap <strong>Save</strong>.</li>
+                  </ol>
+                </details>
+              </div>
+            `
+            : ''
+        }
 
         <div class="card card-pad" style="display:flex;flex-direction:column;gap:6px">
           <h3 style="margin-bottom:6px">Automation &amp; Data</h3>
@@ -628,12 +642,90 @@ export function renderSettingsView(container) {
               <span class="switch-slider"></span>
             </label>
           </div>
+          ${
+            store.hasFeature('loyalty')
+              ? `
+                <div class="field" style="margin-top:8px">
+                  <label>Loyalty Reward Target (Stamps for 1 Free Drink)</label>
+                  <input id="set-loyalty-target" class="input num" type="number" min="2" max="50" value="${Number(s.loyaltyTarget) || 10}" />
+                </div>
+              `
+              : ''
+          }
 
           <div style="margin-top:auto;padding-top:18px;display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--border-subtle)">
             <span class="text-xs muted">Offline cache stays in browser even when Cloud Live is on.</span>
             <button type="button" class="btn btn-danger-soft btn-sm" id="btn-reset-demo">${icon('refresh', 14)} ${t('resetDemo')}</button>
           </div>
         </div>
+      </div>
+
+      <!-- Super-Admin Dynamic Merchant Menu & Feature Control -->
+      <div class="card card-pad" style="margin-top:16px">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3 style="display:inline-flex;align-items:center;gap:7px">${icon('lock', 17)} Super-Admin: Dynamic Merchant Modules</h3>
+              <span class="badge ${superAdminUnlocked ? 'badge-success' : 'badge-neutral'}">
+                ${superAdminUnlocked ? 'Unlocked' : 'Locked'}
+              </span>
+            </div>
+            <p class="text-xs muted" style="margin-top:3px">
+              Control which menus and premium features this merchant is allowed to access. Disabled tabs disappear from the sidebar immediately.
+            </p>
+          </div>
+          ${
+            superAdminUnlocked
+              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-sa-lock">${icon('lock', 14)} Lock Panel</button>`
+              : ''
+          }
+        </div>
+
+        ${
+          !superAdminUnlocked
+            ? `
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:440px">
+                <input id="sa-pin-input" class="input num" type="password" inputmode="numeric" maxlength="8" placeholder="Super-Admin Master PIN (default: 777777)" style="flex:1;min-width:200px" />
+                <button type="button" class="btn btn-primary btn-sm" id="btn-sa-unlock">${icon('lock', 14)} Unlock</button>
+              </div>
+            `
+            : `
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border-subtle)">
+                <span class="text-xs fw-700 muted">Quick Plan Presets:</span>
+                ${Object.entries(PLAN_PRESETS)
+                  .map(
+                    ([pid, p]) => `<button type="button" class="btn btn-secondary btn-sm" data-sa-preset="${pid}">${escapeHtml(p.name)} <span class="text-xs muted">(${escapeHtml(p.badge)})</span></button>`
+                  )
+                  .join('')}
+              </div>
+
+              <div class="sa-module-grid">
+                ${MERCHANT_MODULES.map((mod) => {
+                  const enabled = store.hasFeature(mod.id);
+                  return `
+                    <label class="sa-module-item ${mod.core ? 'core' : ''}">
+                      <div style="min-width:0">
+                        <div class="fw-700 text-sm">
+                          ${escapeHtml(mod.label)}
+                          <span class="badge ${mod.type === 'tab' ? 'badge-primary' : 'badge-neutral'}" style="font-size:10px;margin-left:4px">${mod.type === 'tab' ? 'Menu' : 'Feature'}</span>
+                        </div>
+                        <div class="text-xs muted">${escapeHtml(mod.desc)}</div>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" data-sa-feature="${mod.id}" ${enabled ? 'checked' : ''} ${mod.core ? 'disabled' : ''} />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)">
+                <input id="sa-new-pin" class="input num" type="password" inputmode="numeric" maxlength="8" placeholder="New Master PIN (4–8 digits)" style="max-width:230px" />
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-sa-change-pin">Update Master PIN</button>
+              </div>
+            `
+        }
       </div>
     </div>
   `;
@@ -942,7 +1034,46 @@ export function renderSettingsView(container) {
     );
   });
 
-  // Save all settings (Printer + Cloud URL + Real ABA/KHQR + Telegram + Store profile)
+  // Super-Admin Dynamic Merchant Module Controls
+  container.querySelector('#btn-sa-unlock')?.addEventListener('click', () => {
+    const pin = (document.getElementById('sa-pin-input')?.value || '').trim();
+    if (!store.verifySuperAdminPin(pin)) {
+      showToast('Incorrect Super-Admin Master PIN', 'error');
+      return;
+    }
+    superAdminUnlocked = true;
+    showToast('Super-Admin module panel unlocked', 'success');
+    renderSettingsView(container);
+  });
+  container.querySelector('#sa-pin-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') container.querySelector('#btn-sa-unlock')?.click();
+  });
+  container.querySelector('#btn-sa-lock')?.addEventListener('click', () => {
+    superAdminUnlocked = false;
+    renderSettingsView(container);
+  });
+  container.querySelectorAll('[data-sa-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.applyPlanPreset(btn.dataset.saPreset);
+      showToast(`Applied ${PLAN_PRESETS[btn.dataset.saPreset]?.name || 'plan'}!`, 'success');
+    });
+  });
+  container.querySelectorAll('[data-sa-feature]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      store.setMerchantFeature(chk.dataset.saFeature, chk.checked);
+      showToast(`Module "${chk.dataset.saFeature}" ${chk.checked ? 'enabled' : 'disabled'}`, 'success');
+    });
+  });
+  container.querySelector('#btn-sa-change-pin')?.addEventListener('click', () => {
+    const newPin = document.getElementById('sa-new-pin')?.value || '';
+    const res = store.setSuperAdminPin(newPin);
+    if (!res.ok) return showToast(res.error, 'error');
+    const el = document.getElementById('sa-new-pin');
+    if (el) el.value = '';
+    showToast('Super-Admin Master PIN updated!', 'success');
+  });
+
+  // Save all settings (Printer + Cloud URL + Real ABA/KHQR + Telegram + Loyalty + Store profile)
   container.querySelector('#btn-save-settings')?.addEventListener('click', () => {
     persistPrinterFromDom();
     persistTelegramFromDom();
@@ -957,6 +1088,7 @@ export function renderSettingsView(container) {
         return;
       }
     }
+    const loyaltyInput = document.getElementById('set-loyalty-target');
     store.updateSettings({
       storeName: document.getElementById('set-name').value.trim() || '7Teen Café',
       storeAddress: document.getElementById('set-addr').value.trim(),
@@ -971,6 +1103,9 @@ export function renderSettingsView(container) {
       abaRawPayload: manualKhqr,
       soundAlerts: document.getElementById('set-sound').checked,
       autoDeduct: document.getElementById('set-deduct').checked,
+      loyaltyTarget: loyaltyInput
+        ? Math.max(2, Math.min(50, parseInt(loyaltyInput.value, 10) || 10))
+        : s.loyaltyTarget || 10,
     });
     showToast(t('savedToast'), 'success');
   });

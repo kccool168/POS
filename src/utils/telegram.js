@@ -118,6 +118,32 @@ export function notifyTelegramAttendance(action, staff, record, settings) {
   sendTelegramMessage(msg, cfg).catch(() => {});
 }
 
+export function notifyTelegramShiftClosed(shift, settings) {
+  const cfg = loadTelegramConfig();
+  if (!cfg.enabled || !cfg.botToken || !cfg.chatId) return;
+  const diffUsd = Number(shift.diffUsd || 0);
+  const diffKhr = Number(shift.diffKhr || 0);
+  const statusIcon = Math.abs(diffUsd) < 0.01 && Math.abs(diffKhr) < 100 ? '✅ BALANCED' : diffUsd < 0 || diffKhr < 0 ? '⚠️ SHORT' : 'ℹ️ OVER';
+  const msg = [
+    `<b>🧾 SHIFT CLOSED (Z-REPORT) — ${escapeTg(settings?.storeName || '7Teen Café')}</b>`,
+    `Opened by: ${escapeTg(shift.openedBy)} · Closed by: <b>${escapeTg(shift.closedBy)}</b>`,
+    `Orders: <b>${shift.orderCount}</b> (Voided: ${shift.voidCount})`,
+    `──────────────────`,
+    `💰 Total Sales: <b>${formatUsd(shift.totalSalesUsd)}</b>`,
+    `💵 Cash Sales: ${formatUsd(shift.cashSalesUsd)} + ${formatKhr(shift.cashSalesKhr)}`,
+    `📱 KHQR / ABA: ${formatUsd(shift.khqrSalesUsd)}`,
+    `💳 Card: ${formatUsd(shift.cardSalesUsd)}`,
+    `──────────────────`,
+    `Expected Drawer: ${formatUsd(shift.expectedUsd)} + ${formatKhr(shift.expectedKhr)}`,
+    `Counted Drawer: <b>${formatUsd(shift.countedUsd)} + ${formatKhr(shift.countedKhr)}</b>`,
+    `Variance: <b>${statusIcon}</b> (${diffUsd >= 0 ? '+' : ''}${formatUsd(diffUsd)} / ${diffKhr >= 0 ? '+' : ''}${formatKhr(diffKhr)})`,
+    shift.note ? `Note: <i>${escapeTg(shift.note)}</i>` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  sendTelegramMessage(msg, cfg).catch(() => {});
+}
+
 export function notifyTelegramVoid(order, staffName, reason, settings) {
   const cfg = loadTelegramConfig();
   if (!cfg.enabled || !cfg.notifyVoid || !cfg.botToken || !cfg.chatId) return;

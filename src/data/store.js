@@ -6,8 +6,10 @@ import {
   notifyTelegramAttendance,
   notifyTelegramDiscount,
   notifyTelegramLowStock,
+  notifyTelegramShiftClosed,
   notifyTelegramVoid,
 } from '../utils/telegram.js';
+import { createDefaultFeatures, isFeatureEnabled, PLAN_PRESETS } from './entitlements.js';
 
 const STORAGE_KEY = '7teenpos_state_v1';
 export const DISPLAY_LIVE_KEY = '7teenpos_display_live_v1';
@@ -35,6 +37,8 @@ class PosStore {
       selectedTableCode: null,
       cart: [],
       discountPct: 0,
+      memberPhone: '',
+      loyaltyRedeem: false,
       kitchenStation: 'all',
       inventoryTab: 'ingredients',
       analyticsRange: '7d',
@@ -62,6 +66,21 @@ class PosStore {
     }
     if (Array.isArray(settingsObj.attendanceLogs)) {
       this.state.attendance = settingsObj.attendanceLogs;
+    }
+    if (settingsObj.merchantFeatures && typeof settingsObj.merchantFeatures === 'object') {
+      this.state.merchantFeatures = { ...createDefaultFeatures(), ...settingsObj.merchantFeatures };
+    }
+    if (settingsObj.superAdminPin) {
+      this.state.superAdminPin = String(settingsObj.superAdminPin);
+    }
+    if ('activeShift' in settingsObj) {
+      this.state.activeShift = settingsObj.activeShift || null;
+    }
+    if (Array.isArray(settingsObj.shiftHistory)) {
+      this.state.shiftHistory = settingsObj.shiftHistory;
+    }
+    if (Array.isArray(settingsObj.loyaltyMembers)) {
+      this.state.loyaltyMembers = settingsObj.loyaltyMembers;
     }
   }
 
@@ -164,26 +183,33 @@ class PosStore {
     return () => this.remoteOrderCallbacks.delete(cb);
   }
 
+  ensureExtendedFields(obj) {
+    if (!Array.isArray(obj.attendance)) obj.attendance = [];
+    if (!obj.rolePermissions || typeof obj.rolePermissions !== 'object') obj.rolePermissions = {};
+    if (!obj.merchantFeatures || typeof obj.merchantFeatures !== 'object') {
+      obj.merchantFeatures = createDefaultFeatures();
+    }
+    if (!obj.superAdminPin) obj.superAdminPin = '777777';
+    if (!('activeShift' in obj)) obj.activeShift = null;
+    if (!Array.isArray(obj.shiftHistory)) obj.shiftHistory = [];
+    if (!Array.isArray(obj.loyaltyMembers)) obj.loyaltyMembers = [];
+    if (!obj.settings.loyaltyTarget) obj.settings.loyaltyTarget = 10;
+    return obj;
+  }
+
   load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.menu) && Array.isArray(parsed.orders)) {
-          if (!Array.isArray(parsed.attendance)) parsed.attendance = [];
-          if (!parsed.rolePermissions || typeof parsed.rolePermissions !== 'object') {
-            parsed.rolePermissions = {};
-          }
-          return parsed;
+          return this.ensureExtendedFields(parsed);
         }
       }
     } catch {
       // Fallback to seed
     }
-    const seed = createSeedState();
-    seed.attendance = [];
-    seed.rolePermissions = {};
-    return seed;
+    return this.ensureExtendedFields(createSeedState());
   }
 
   persist() {
@@ -205,11 +231,11 @@ class PosStore {
   }
 
   resetDemo() {
-    this.state = createSeedState();
-    this.state.attendance = [];
-    this.state.rolePermissions = {};
+    this.state = this.ensureExtendedFields(createSeedState());
     this.ui.cart = [];
     this.ui.discountPct = 0;
+    this.ui.memberPhone = '';
+    this.ui.loyaltyRedeem = false;
     this.ui.selectedTableCode = null;
     this.ui.route = 'pos';
     this.emit();
@@ -224,10 +250,14 @@ class PosStore {
     return this.getActiveStaff()?.role === 'owner';
   }
 
+  hasFeature(featureId) {
+    return isFeatureEnabled(this.state.merchantFeatures, featureId);
+  }
+
   getPermissions(role) {
     const r = role || this.getActiveStaff()?.role || 'cashier';
     const base = ROLE_PERMISSIONS[r] || ROLE_PERMISSIONS.cashier;
-    // Owner always keeps full unrestricted access
+    // Owner always keeps full unrestricted access (within Super-Admin merchant entitlements)
     if (r === 'owner') return base;
     const custom = this.state.rolePermissions?.[r];
     if (!custom) return base;
@@ -239,19 +269,24 @@ class PosStore {
   }
 
   canAccessTab(tab) {
-    return this.getPermissions().tabs.includes(tab);
+    return this.hasFeature(tab) && this.getPermissions().tabs.includes(tab);
   }
 
-  getCartTotals(customCart = null, customDiscountPct = null) {
+  getCartTotals(customCart = null, customDiscountPct = null, customLoyaltyRedeem = null) {
     const cart = customCart ?? this.ui.cart;
     const discountPct = customDiscountPct ?? this.ui.discountPct;
+    const redeem = customLoyaltyRedeem ?? (this.ui.loyaltyRedeem && Boolean(this.ui.memberPhone));
     const subtotal = cart.reduce((s, line) => s + line.unitPrice * line.qty, 0);
-    const discountUsd = subtotal * ((Number(discountPct) || 0) / 100);
+    const pctDiscount = subtotal * ((Number(discountPct) || 0) / 100);
+    // Loyalty Free Drink reward deducts 1 cheapest item from cart
+    const loyaltyDiscountUsd =
+      redeem && cart.length > 0 ? Math.min(...cart.map((l) => Number(l.unitPrice) || 0)) : 0;
+    const discountUsd = Math.min(subtotal, pctDiscount + loyaltyDiscountUsd);
     const afterDiscount = Math.max(0, subtotal - discountUsd);
     const serviceCharge = afterDiscount * ((Number(this.state.settings.serviceRate) || 0) / 100);
     const tax = (afterDiscount + serviceCharge) * ((Number(this.state.settings.vatRate) || 0) / 100);
     const total = afterDiscount + serviceCharge + tax;
-    return { subtotal, discountUsd, serviceCharge, tax, total };
+    return { subtotal, discountUsd, loyaltyDiscountUsd, serviceCharge, tax, total };
   }
 
   getItemAvailability(item) {
@@ -398,6 +433,8 @@ class PosStore {
   clearCart() {
     this.ui.cart = [];
     this.ui.discountPct = 0;
+    this.ui.memberPhone = '';
+    this.ui.loyaltyRedeem = false;
     this.broadcastCustomerDisplay();
     this.emit(false);
   }
@@ -416,6 +453,8 @@ class PosStore {
     this.state.heldOrders.unshift(held);
     this.ui.cart = [];
     this.ui.discountPct = 0;
+    this.ui.memberPhone = '';
+    this.ui.loyaltyRedeem = false;
     this.ui.selectedTableCode = null;
     this.broadcastCustomerDisplay();
     this.emit();
@@ -474,11 +513,22 @@ class PosStore {
     if (newlyLow.length) notifyTelegramLowStock(newlyLow, this.state.settings);
   }
 
-  createOrder({ items, orderType, tableCode, source = 'pos', discountPct = 0, payment = null }) {
+  createOrder({
+    items,
+    orderType,
+    tableCode,
+    source = 'pos',
+    discountPct = 0,
+    memberPhone = '',
+    loyaltyRedeem = false,
+    payment = null,
+  }) {
     this.syncNextOrderSeq();
     const orderNo = String(this.state.nextOrderSeq++);
-    const totals = this.getCartTotals(items, discountPct);
+    const totals = this.getCartTotals(items, discountPct, loyaltyRedeem);
     const activeStaff = this.getActiveStaff();
+    const cleanPhone = String(memberPhone || '').replace(/[^\d+]/g, '');
+
     const order = {
       id: `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       orderNo,
@@ -486,6 +536,8 @@ class PosStore {
       orderType,
       tableCode: orderType === 'dineIn' ? tableCode : null,
       cashierName: source === 'qr' ? 'QR Self-Order' : activeStaff.name,
+      memberPhone: cleanPhone || null,
+      loyaltyRedeemed: Boolean(loyaltyRedeem && totals.loyaltyDiscountUsd > 0),
       status: payment ? 'completed' : 'open',
       kitchenStatus: 'pending',
       paymentStatus: payment ? 'paid' : 'unpaid',
@@ -507,6 +559,34 @@ class PosStore {
     this.state.orders.unshift(order);
     this.deductRecipesForItems(items, orderNo);
     cloudSync.syncOrder(order);
+
+    // Award or redeem loyalty stamps if a customer phone is attached
+    if (cleanPhone && this.hasFeature('loyalty')) {
+      const target = Math.max(2, Number(this.state.settings.loyaltyTarget) || 10);
+      const earnedQty = items.reduce((s, it) => s + (Number(it.qty) || 1), 0);
+      let member = this.findLoyaltyMember(cleanPhone);
+      if (!member) {
+        member = {
+          phone: cleanPhone,
+          name: '',
+          stamps: 0,
+          totalEarned: 0,
+          totalRedeemed: 0,
+          lastVisitAt: Date.now(),
+        };
+        this.state.loyaltyMembers.unshift(member);
+      }
+      if (order.loyaltyRedeemed && member.stamps >= target) {
+        member.stamps = Math.max(0, member.stamps - target) + Math.max(0, earnedQty - 1);
+        member.totalRedeemed = (member.totalRedeemed || 0) + 1;
+        member.totalEarned = (member.totalEarned || 0) + Math.max(0, earnedQty - 1);
+      } else {
+        member.stamps = (member.stamps || 0) + earnedQty;
+        member.totalEarned = (member.totalEarned || 0) + earnedQty;
+      }
+      member.lastVisitAt = Date.now();
+      this.syncStaffMetaToCloud();
+    }
 
     if (Number(discountPct) > 0) {
       notifyTelegramDiscount(order, Number(discountPct), activeStaff.name, this.state.settings);
@@ -699,6 +779,11 @@ class PosStore {
       staffRoster: this.state.staff,
       rolePermissions: this.state.rolePermissions || {},
       attendanceLogs: (this.state.attendance || []).slice(0, 500),
+      merchantFeatures: this.state.merchantFeatures || createDefaultFeatures(),
+      superAdminPin: this.state.superAdminPin || '777777',
+      activeShift: this.state.activeShift || null,
+      shiftHistory: (this.state.shiftHistory || []).slice(0, 60),
+      loyaltyMembers: (this.state.loyaltyMembers || []).slice(0, 500),
     };
     cloudSync.syncSettings(this.state.settings);
   }
@@ -869,6 +954,225 @@ class PosStore {
     return true;
   }
 
+  // ---------- Open / Close Shift & Z-Report Cash Drawer Audit ----------
+  openShift({ openingFloatUsd = 0, openingFloatKhr = 0 } = {}) {
+    const staff = this.getActiveStaff();
+    const shift = {
+      id: `sh_${Date.now()}`,
+      openedAt: Date.now(),
+      openedBy: staff?.name || 'Staff',
+      openingFloatUsd: Math.max(0, Number(openingFloatUsd) || 0),
+      openingFloatKhr: Math.max(0, Number(openingFloatKhr) || 0),
+    };
+    this.state.activeShift = shift;
+    this.state.settings.openingFloatUsd = shift.openingFloatUsd;
+    this.state.settings.openingFloatKhr = shift.openingFloatKhr;
+    this.syncStaffMetaToCloud();
+    this.emit();
+    return shift;
+  }
+
+  getShiftLiveMetrics(customShift = null) {
+    const rate = Number(this.state.settings.exchangeRate) || 4100;
+    const shift = customShift || this.state.activeShift;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const sinceTs = shift?.openedAt || todayStart.getTime();
+    const untilTs = shift?.closedAt || Date.now();
+
+    const periodOrders = this.state.orders.filter(
+      (o) => (o.paidAt || o.createdAt) >= sinceTs && (o.paidAt || o.createdAt) <= untilTs
+    );
+    const paid = periodOrders.filter((o) => o.status !== 'voided' && o.paymentStatus === 'paid');
+    const voided = periodOrders.filter((o) => o.status === 'voided');
+
+    let cashSalesUsd = 0;
+    let cashSalesKhr = 0;
+    let khqrSalesUsd = 0;
+    let cardSalesUsd = 0;
+    let discountTotalUsd = 0;
+
+    paid.forEach((o) => {
+      discountTotalUsd += Number(o.discountUsd || 0);
+      if (o.paymentMethod === 'cash') {
+        if (o.tenderedKhr > 0 && o.tenderedUsd === 0) {
+          cashSalesKhr += Math.round((o.total * rate) / 100) * 100;
+        } else {
+          cashSalesUsd += o.total;
+        }
+      } else if (o.paymentMethod === 'khqr' || o.paymentMethod === 'aba') {
+        khqrSalesUsd += o.total;
+      } else if (o.paymentMethod === 'card') {
+        cardSalesUsd += o.total;
+      }
+    });
+
+    const totalSalesUsd = paid.reduce((s, o) => s + Number(o.total || 0), 0);
+    const openingFloatUsd = Number(shift?.openingFloatUsd ?? this.state.settings.openingFloatUsd ?? 0);
+    const openingFloatKhr = Number(shift?.openingFloatKhr ?? this.state.settings.openingFloatKhr ?? 0);
+    const expectedUsd = Number((openingFloatUsd + cashSalesUsd).toFixed(2));
+    const expectedKhr = Math.round(openingFloatKhr + cashSalesKhr);
+
+    return {
+      sinceTs,
+      orderCount: paid.length,
+      voidCount: voided.length,
+      totalSalesUsd,
+      cashSalesUsd,
+      cashSalesKhr,
+      khqrSalesUsd,
+      cardSalesUsd,
+      discountTotalUsd,
+      openingFloatUsd,
+      openingFloatKhr,
+      expectedUsd,
+      expectedKhr,
+    };
+  }
+
+  closeShift({ countedUsd = 0, countedKhr = 0, note = '' } = {}) {
+    const staff = this.getActiveStaff();
+    const active = this.state.activeShift;
+    const m = this.getShiftLiveMetrics(active);
+    const cUsd = Math.max(0, Number(countedUsd) || 0);
+    const cKhr = Math.max(0, Math.round(Number(countedKhr) || 0));
+    const closedShift = {
+      id: active?.id || `sh_${Date.now()}`,
+      openedAt: active?.openedAt || m.sinceTs,
+      openedBy: active?.openedBy || staff?.name || 'Staff',
+      closedAt: Date.now(),
+      closedBy: staff?.name || 'Staff',
+      openingFloatUsd: m.openingFloatUsd,
+      openingFloatKhr: m.openingFloatKhr,
+      orderCount: m.orderCount,
+      voidCount: m.voidCount,
+      totalSalesUsd: m.totalSalesUsd,
+      cashSalesUsd: m.cashSalesUsd,
+      cashSalesKhr: m.cashSalesKhr,
+      khqrSalesUsd: m.khqrSalesUsd,
+      cardSalesUsd: m.cardSalesUsd,
+      discountTotalUsd: m.discountTotalUsd,
+      expectedUsd: m.expectedUsd,
+      expectedKhr: m.expectedKhr,
+      countedUsd: cUsd,
+      countedKhr: cKhr,
+      diffUsd: Number((cUsd - m.expectedUsd).toFixed(2)),
+      diffKhr: Math.round(cKhr - m.expectedKhr),
+      note: String(note || '').trim(),
+    };
+
+    if (!Array.isArray(this.state.shiftHistory)) this.state.shiftHistory = [];
+    this.state.shiftHistory.unshift(closedShift);
+    this.state.shiftHistory = this.state.shiftHistory.slice(0, 60);
+    this.state.activeShift = null;
+    notifyTelegramShiftClosed(closedShift, this.state.settings);
+    this.syncStaffMetaToCloud();
+    this.emit();
+    return closedShift;
+  }
+
+  // ---------- Customer Loyalty Stamps (Phone Number Lookup) ----------
+  findLoyaltyMember(phone) {
+    const clean = String(phone || '').replace(/[^\d+]/g, '');
+    if (!clean) return null;
+    return (this.state.loyaltyMembers || []).find((m) => m.phone === clean) || null;
+  }
+
+  attachLoyaltyMember(phone, name = '') {
+    const clean = String(phone || '').replace(/[^\d+]/g, '');
+    if (clean.length < 6) return { ok: false, error: 'Enter a valid phone number (6+ digits).' };
+    let member = this.findLoyaltyMember(clean);
+    if (!member) {
+      member = {
+        phone: clean,
+        name: String(name || '').trim(),
+        stamps: 0,
+        totalEarned: 0,
+        totalRedeemed: 0,
+        lastVisitAt: Date.now(),
+      };
+      this.state.loyaltyMembers.unshift(member);
+      this.syncStaffMetaToCloud();
+    } else if (name && !member.name) {
+      member.name = String(name).trim();
+      this.syncStaffMetaToCloud();
+    }
+    this.ui.memberPhone = clean;
+    this.ui.loyaltyRedeem = false;
+    this.broadcastCustomerDisplay();
+    this.emit();
+    return { ok: true, member };
+  }
+
+  detachLoyaltyMember() {
+    this.ui.memberPhone = '';
+    this.ui.loyaltyRedeem = false;
+    this.broadcastCustomerDisplay();
+    this.emit(false);
+  }
+
+  toggleLoyaltyRedeem() {
+    const member = this.findLoyaltyMember(this.ui.memberPhone);
+    const target = Math.max(2, Number(this.state.settings.loyaltyTarget) || 10);
+    if (!member || (member.stamps || 0) < target) {
+      this.ui.loyaltyRedeem = false;
+      this.emit(false);
+      return false;
+    }
+    this.ui.loyaltyRedeem = !this.ui.loyaltyRedeem;
+    this.broadcastCustomerDisplay();
+    this.emit(false);
+    return this.ui.loyaltyRedeem;
+  }
+
+  // ---------- Recipe COGS & Gross Profit Calculation ----------
+  computeItemCogs(menuItem) {
+    if (!menuItem || !Array.isArray(menuItem.recipe) || menuItem.recipe.length === 0) return 0;
+    return menuItem.recipe.reduce((sum, r) => {
+      const ing = this.state.ingredients.find((x) => x.id === r.ingredientId);
+      if (!ing) return sum;
+      return sum + (Number(ing.unitCost) || 0) * (Number(r.qty) || 0);
+    }, 0);
+  }
+
+  // ---------- Super-Admin Dynamic Merchant Feature Entitlements ----------
+  verifySuperAdminPin(pin) {
+    return String(pin || '').trim() === String(this.state.superAdminPin || '777777');
+  }
+
+  setSuperAdminPin(newPin) {
+    const clean = String(newPin || '').replace(/\D/g, '').slice(0, 8);
+    if (clean.length < 4) return { ok: false, error: 'Master PIN must be 4–8 digits.' };
+    this.state.superAdminPin = clean;
+    this.syncStaffMetaToCloud();
+    this.emit();
+    return { ok: true };
+  }
+
+  setMerchantFeature(featureId, enabled) {
+    if (featureId === 'pos' || featureId === 'settings') return;
+    this.state.merchantFeatures = {
+      ...(this.state.merchantFeatures || createDefaultFeatures()),
+      [featureId]: Boolean(enabled),
+    };
+    if (!enabled && this.ui.route === featureId) {
+      this.ui.route = 'pos';
+    }
+    this.syncStaffMetaToCloud();
+    this.emit();
+  }
+
+  applyPlanPreset(planId) {
+    const preset = PLAN_PRESETS[planId];
+    if (!preset) return;
+    this.state.merchantFeatures = { ...preset.features };
+    if (!this.hasFeature(this.ui.route)) {
+      this.ui.route = 'pos';
+    }
+    this.syncStaffMetaToCloud();
+    this.emit();
+  }
+
   updateSettings(partial) {
     this.state.settings = {
       ...this.state.settings,
@@ -876,6 +1180,11 @@ class PosStore {
       staffRoster: this.state.staff,
       rolePermissions: this.state.rolePermissions || {},
       attendanceLogs: (this.state.attendance || []).slice(0, 500),
+      merchantFeatures: this.state.merchantFeatures || createDefaultFeatures(),
+      superAdminPin: this.state.superAdminPin || '777777',
+      activeShift: this.state.activeShift || null,
+      shiftHistory: (this.state.shiftHistory || []).slice(0, 60),
+      loyaltyMembers: (this.state.loyaltyMembers || []).slice(0, 500),
     };
     cloudSync.syncSettings(this.state.settings);
     this.emit();

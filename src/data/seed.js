@@ -1,4 +1,5 @@
-// Demo seed data tailored for a Cambodian café & restaurant POS (inspired by MPOS)
+// Default seed data tailored for 7Teen Café (Phnom Penh, Cambodia)
+import { createSevenTeenMenu, SEVEN_TEEN_CATEGORIES } from './sevenTeenMenu.js';
 
 export const ROLE_PERMISSIONS = {
   owner: {
@@ -64,13 +65,7 @@ export function createSeedState() {
     openingFloatKhr: 200000,
   };
 
-  const categories = [
-    { id: 'coffee', icon: 'coffee', tone: 'tone-coffee', name: { en: 'Coffee', km: 'កាហ្វេ', zh: '咖啡' } },
-    { id: 'tea', icon: 'cup', tone: 'tone-tea', name: { en: 'Tea & Soda', km: 'តែ និង សូដា', zh: '茶饮苏打' } },
-    { id: 'mains', icon: 'bowl', tone: 'tone-mains', name: { en: 'Main Dishes', km: 'ម្ហូបចម្បង', zh: '主菜' } },
-    { id: 'snacks', icon: 'snack', tone: 'tone-snacks', name: { en: 'Appetizers', km: 'អាហារសម្រន់', zh: '小吃' } },
-    { id: 'bakery', icon: 'cake', tone: 'tone-bakery', name: { en: 'Bakery & Dessert', km: 'នំ និង បង្អែម', zh: '烘焙甜品' } },
-  ];
+  const categories = SEVEN_TEEN_CATEGORIES.map((c) => ({ ...c, name: { ...c.name } }));
 
   const ingredients = [
     { id: 'ing_coffee', name: { en: 'Roasted Coffee Beans', km: 'គ្រាប់កាហ្វេលីង', zh: '烘焙咖啡豆' }, unit: 'g', stock: 2400, reorderAt: 500, unitCost: 0.018, supplierId: 'sup_1' },
@@ -78,260 +73,20 @@ export function createSeedState() {
     { id: 'ing_condmilk', name: { en: 'Condensed Milk', km: 'ទឹកដោះគោខាប់', zh: '炼乳' }, unit: 'ml', stock: 950, reorderAt: 600, unitCost: 0.0035, supplierId: 'sup_2' },
     { id: 'ing_matcha', name: { en: 'Matcha Powder', km: 'ម្សៅម៉ាត់ឆា', zh: '抹茶粉' }, unit: 'g', stock: 160, reorderAt: 200, unitCost: 0.09, supplierId: 'sup_1' },
     { id: 'ing_passion', name: { en: 'Passion Fruit Puree', km: 'ទឹកផ្លែផាសិន', zh: '百香果酱' }, unit: 'ml', stock: 1100, reorderAt: 350, unitCost: 0.008, supplierId: 'sup_3' },
-    { id: 'ing_fish', name: { en: 'Snakehead Fish Fillet', km: 'សាច់ត្រីរ៉ស់', zh: '黑鱼片' }, unit: 'g', stock: 1850, reorderAt: 800, unitCost: 0.011, supplierId: 'sup_3' },
-    { id: 'ing_beef', name: { en: 'Beef Tenderloin', km: 'សាច់គោផុយ', zh: '牛里脊' }, unit: 'g', stock: 720, reorderAt: 900, unitCost: 0.014, supplierId: 'sup_3' },
-    { id: 'ing_rice', name: { en: 'Jasmine Rice', km: 'អង្ករផ្កាម្លិះ', zh: '茉莉香米' }, unit: 'g', stock: 9200, reorderAt: 2000, unitCost: 0.0014, supplierId: 'sup_3' },
-    { id: 'ing_coconut', name: { en: 'Coconut Cream', km: 'ខ្ទិះដូង', zh: '椰浆' }, unit: 'ml', stock: 2200, reorderAt: 600, unitCost: 0.004, supplierId: 'sup_2' },
-    { id: 'ing_roll', name: { en: 'Spring Roll Wrapper', km: 'សំបកចៃយ៉', zh: '春卷皮' }, unit: 'pcs', stock: 140, reorderAt: 40, unitCost: 0.08, supplierId: 'sup_2' },
-    { id: 'ing_pork', name: { en: 'Minced Pork', km: 'សាច់ជ្រូកចិញ្ច្រាំ', zh: '猪肉末' }, unit: 'g', stock: 1600, reorderAt: 500, unitCost: 0.007, supplierId: 'sup_3' },
-    { id: 'ing_noodle', name: { en: 'Khmer Rice Noodles', km: 'នំបញ្ចុក', zh: '柬式米粉' }, unit: 'g', stock: 1900, reorderAt: 600, unitCost: 0.0025, supplierId: 'sup_3' },
-    { id: 'ing_flour', name: { en: 'Pastry Flour & Butter', km: 'ម្សៅនំ និង ប៊័រ', zh: '黄油面粉' }, unit: 'g', stock: 1200, reorderAt: 400, unitCost: 0.006, supplierId: 'sup_2' },
-    { id: 'ing_mango', name: { en: 'Ripe Mango', km: 'ស្វាយទុំ', zh: '熟芒果' }, unit: 'g', stock: 140, reorderAt: 500, unitCost: 0.005, supplierId: 'sup_3' },
+    { id: 'ing_coconut', name: { en: 'Coconut Water & Cream', km: 'ទឹកដូង និង ខ្ទិះដូង', zh: '椰子水与椰浆' }, unit: 'ml', stock: 2200, reorderAt: 600, unitCost: 0.004, supplierId: 'sup_2' },
+    { id: 'ing_tea_red', name: { en: 'Red Tea Leaves', km: 'ស្លឹកតែក្រហម', zh: '红茶叶' }, unit: 'g', stock: 1200, reorderAt: 300, unitCost: 0.012, supplierId: 'sup_1' },
+    { id: 'ing_tea_green', name: { en: 'Green Tea Leaves', km: 'ស្លឹកតែបៃតង', zh: '绿茶叶' }, unit: 'g', stock: 1100, reorderAt: 300, unitCost: 0.012, supplierId: 'sup_1' },
+    { id: 'ing_strawberry', name: { en: 'Strawberry Puree', km: 'ទឹកស្ត្របឺរី', zh: '草莓果酱' }, unit: 'ml', stock: 950, reorderAt: 300, unitCost: 0.009, supplierId: 'sup_3' },
+    { id: 'ing_yuzu', name: { en: 'Yuzu Honey Syrup', km: 'ទឹកឃ្មុំយូហ្ស៊ូ', zh: '柚子蜂蜜酱' }, unit: 'ml', stock: 800, reorderAt: 250, unitCost: 0.011, supplierId: 'sup_3' },
   ];
 
   const suppliers = [
-    { id: 'sup_1', name: 'Mekong Roasters Co.', contact: 'Dara Sok', phone: '+855 12 441 802', leadTime: '1 day', items: 'Coffee beans, Matcha' },
-    { id: 'sup_2', name: 'Phnom Penh Dairy & Dry', contact: 'Sreymom Lim', phone: '+855 16 778 210', leadTime: 'Same day', items: 'Milk, Coconut cream, Pastry' },
-    { id: 'sup_3', name: 'Orussey Fresh Market', contact: 'Vannak Heng', phone: '+855 11 903 445', leadTime: 'Daily 6AM', items: 'Beef, Fish, Rice, Produce' },
+    { id: 'sup_1', name: 'Mekong Roasters Co.', contact: 'Dara Sok', phone: '+855 12 441 802', leadTime: '1 day', items: 'Coffee beans, Matcha, Tea' },
+    { id: 'sup_2', name: 'Phnom Penh Dairy & Dry', contact: 'Sreymom Lim', phone: '+855 16 778 210', leadTime: 'Same day', items: 'Fresh milk, Condensed milk, Coconut' },
+    { id: 'sup_3', name: 'Orussey Fruit & Syrup', contact: 'Vannak Heng', phone: '+855 11 903 445', leadTime: 'Daily 6AM', items: 'Passion, Strawberry, Lemon, Yuzu' },
   ];
 
-  const drinkMods = [
-    {
-      id: 'size',
-      label: { en: 'Size', km: 'ទំហំ', zh: '杯型' },
-      options: [
-        { id: 'reg', label: { en: 'Regular', km: 'ធម្មតា', zh: '中杯' }, delta: 0 },
-        { id: 'lrg', label: { en: 'Large', km: 'ធំ', zh: '大杯' }, delta: 0.5 },
-      ],
-    },
-    {
-      id: 'sugar',
-      label: { en: 'Sugar', km: 'ជាតិស្ករ', zh: '甜度' },
-      options: [
-        { id: 's100', label: { en: '100%', km: '100%', zh: '全糖' }, delta: 0 },
-        { id: 's50', label: { en: '50%', km: '50%', zh: '半糖' }, delta: 0 },
-        { id: 's25', label: { en: '25%', km: '25%', zh: '微糖' }, delta: 0 },
-        { id: 's0', label: { en: '0%', km: '0%', zh: '无糖' }, delta: 0 },
-      ],
-    },
-    {
-      id: 'ice',
-      label: { en: 'Ice', km: 'ទឹកកក', zh: '冰量' },
-      options: [
-        { id: 'normal', label: { en: 'Normal Ice', km: 'ទឹកកកធម្មតា', zh: '正常冰' }, delta: 0 },
-        { id: 'less', label: { en: 'Less Ice', km: 'ទឹកកកតិច', zh: '少冰' }, delta: 0 },
-        { id: 'hot', label: { en: 'Hot', km: 'ក្តៅ', zh: '热饮' }, delta: 0 },
-      ],
-    },
-  ];
-
-  const foodMods = [
-    {
-      id: 'spice',
-      label: { en: 'Spice Level', km: 'កម្រិតហឹរ', zh: '辣度' },
-      options: [
-        { id: 'mild', label: { en: 'Mild', km: 'មិនហឹរ', zh: '不辣' }, delta: 0 },
-        { id: 'med', label: { en: 'Medium', km: 'ហឹរល្មម', zh: '微辣' }, delta: 0 },
-        { id: 'hot', label: { en: 'Spicy', km: 'ហឹរខ្លាំង', zh: '重辣' }, delta: 0 },
-      ],
-    },
-    {
-      id: 'addon',
-      label: { en: 'Add-on', km: 'បន្ថែម', zh: '加料' },
-      options: [
-        { id: 'none', label: { en: 'None', km: 'អត់ទេ', zh: '无' }, delta: 0 },
-        { id: 'egg', label: { en: '+ Fried Egg', km: '+ ពងទាចៀន', zh: '+ 煎蛋' }, delta: 0.75 },
-        { id: 'rice', label: { en: '+ Extra Rice', km: '+ បាយបន្ថែម', zh: '+ 加米饭' }, delta: 0.5 },
-      ],
-    },
-  ];
-
-  const menu = [
-    {
-      id: 'item_latte',
-      code: 'CF-01',
-      categoryId: 'coffee',
-      station: 'bar',
-      price: 2.5,
-      image: './images/iced_latte.jpg',
-      name: { en: 'Iced Khmer Coffee Latte', km: 'កាហ្វេទឹកដោះគោទឹកកក', zh: '柬式冰炼乳拿铁' },
-      modifierGroups: drinkMods,
-      recipe: [
-        { ingredientId: 'ing_coffee', qty: 18 },
-        { ingredientId: 'ing_milk', qty: 120 },
-        { ingredientId: 'ing_condmilk', qty: 30 },
-      ],
-    },
-    {
-      id: 'item_americano',
-      code: 'CF-02',
-      categoryId: 'coffee',
-      station: 'bar',
-      price: 2.0,
-      image: '',
-      name: { en: 'Iced Americano', km: 'អាមេរិកាណូទឹកកក', zh: '冰美式咖啡' },
-      modifierGroups: drinkMods,
-      recipe: [{ ingredientId: 'ing_coffee', qty: 18 }],
-    },
-    {
-      id: 'item_palm_coffee',
-      code: 'CF-03',
-      categoryId: 'coffee',
-      station: 'bar',
-      price: 2.75,
-      image: '',
-      name: { en: 'Palm Sugar Espresso', km: 'កាហ្វេស្ករត្នោត', zh: '棕榈糖拿铁' },
-      modifierGroups: drinkMods,
-      recipe: [
-        { ingredientId: 'ing_coffee', qty: 18 },
-        { ingredientId: 'ing_milk', qty: 140 },
-      ],
-    },
-    {
-      id: 'item_matcha',
-      code: 'TE-01',
-      categoryId: 'tea',
-      station: 'bar',
-      price: 3.25,
-      image: './images/matcha_latte.jpg',
-      name: { en: 'Iced Matcha Latte', km: 'តែបៃតងម៉ាត់ឆាឡាតេ', zh: '冰宇治抹茶拿铁' },
-      modifierGroups: drinkMods,
-      recipe: [
-        { ingredientId: 'ing_matcha', qty: 8 },
-        { ingredientId: 'ing_milk', qty: 180 },
-      ],
-    },
-    {
-      id: 'item_passion',
-      code: 'TE-02',
-      categoryId: 'tea',
-      station: 'bar',
-      price: 2.5,
-      image: '',
-      name: { en: 'Passion Fruit Soda', km: 'សូដាផ្លែផាសិន', zh: '百香果气泡苏打' },
-      modifierGroups: drinkMods.slice(0, 2),
-      recipe: [{ ingredientId: 'ing_passion', qty: 45 }],
-    },
-    {
-      id: 'item_lemontea',
-      code: 'TE-03',
-      categoryId: 'tea',
-      station: 'bar',
-      price: 1.75,
-      image: '',
-      name: { en: 'Honey Lemon Iced Tea', km: 'តែក្រូចឆ្មារទឹកឃ្មុំ', zh: '蜂蜜柠檬冰茶' },
-      modifierGroups: drinkMods,
-      recipe: [],
-    },
-    {
-      id: 'item_amok',
-      code: 'MN-01',
-      categoryId: 'mains',
-      station: 'kitchen',
-      price: 6.5,
-      image: './images/fish_amok.jpg',
-      name: { en: 'Fish Amok (Steamed)', km: 'អាម៉ុកត្រី', zh: '传统阿莫克蒸鱼' },
-      modifierGroups: foodMods,
-      recipe: [
-        { ingredientId: 'ing_fish', qty: 180 },
-        { ingredientId: 'ing_coconut', qty: 120 },
-        { ingredientId: 'ing_rice', qty: 150 },
-      ],
-    },
-    {
-      id: 'item_loklak',
-      code: 'MN-02',
-      categoryId: 'mains',
-      station: 'kitchen',
-      price: 6.75,
-      image: '',
-      name: { en: 'Beef Lok Lak', km: 'ឡុកឡាក់សាច់គោ', zh: '柬式黑椒牛肉饭' },
-      modifierGroups: foodMods,
-      recipe: [
-        { ingredientId: 'ing_beef', qty: 160 },
-        { ingredientId: 'ing_rice', qty: 160 },
-      ],
-    },
-    {
-      id: 'item_noodles',
-      code: 'MN-03',
-      categoryId: 'mains',
-      station: 'kitchen',
-      price: 4.5,
-      image: '',
-      name: { en: 'Num Banh Chok Curry', km: 'នំបញ្ចុកសម្លរប្រហើរ', zh: '柬式青咖喱米粉' },
-      modifierGroups: foodMods.slice(0, 1),
-      recipe: [
-        { ingredientId: 'ing_noodle', qty: 180 },
-        { ingredientId: 'ing_fish', qty: 80 },
-      ],
-    },
-    {
-      id: 'item_friedrice',
-      code: 'MN-04',
-      categoryId: 'mains',
-      station: 'kitchen',
-      price: 4.75,
-      image: '',
-      name: { en: 'Kampot Pepper Fried Rice', km: 'បាយឆាម្រេចកំពត', zh: '贡布黑胡椒炒饭' },
-      modifierGroups: foodMods,
-      recipe: [
-        { ingredientId: 'ing_rice', qty: 180 },
-        { ingredientId: 'ing_pork', qty: 90 },
-      ],
-    },
-    {
-      id: 'item_rolls',
-      code: 'SN-01',
-      categoryId: 'snacks',
-      station: 'kitchen',
-      price: 3.5,
-      image: '',
-      name: { en: 'Crispy Spring Rolls (4 pcs)', km: 'ចៃយ៉បំពង (៤ ដុំ)', zh: '脆皮春卷 (4件)' },
-      modifierGroups: [],
-      recipe: [
-        { ingredientId: 'ing_roll', qty: 4 },
-        { ingredientId: 'ing_pork', qty: 80 },
-      ],
-    },
-    {
-      id: 'item_wings',
-      code: 'SN-02',
-      categoryId: 'snacks',
-      station: 'kitchen',
-      price: 4.25,
-      image: '',
-      name: { en: 'Lemongrass Chicken Wings', km: 'ស្លាបមាន់បំពងគល់ស្លឹកគ្រៃ', zh: '香茅炸鸡翅' },
-      modifierGroups: foodMods.slice(0, 1),
-      recipe: [],
-    },
-    {
-      id: 'item_croissant',
-      code: 'BK-01',
-      categoryId: 'bakery',
-      station: 'bar',
-      price: 2.5,
-      image: '',
-      name: { en: 'Butter Croissant', km: 'នំក្រូសង់ប៊័រ', zh: '法式黄油可颂' },
-      modifierGroups: [],
-      recipe: [{ ingredientId: 'ing_flour', qty: 90 }],
-    },
-    {
-      id: 'item_mango',
-      code: 'BK-02',
-      categoryId: 'bakery',
-      station: 'kitchen',
-      price: 3.75,
-      image: '',
-      name: { en: 'Mango Sticky Rice', km: 'បាយដំណើបស្វាយទុំ', zh: '芒果糯米饭' },
-      modifierGroups: [],
-      recipe: [
-        { ingredientId: 'ing_mango', qty: 120 },
-        { ingredientId: 'ing_coconut', qty: 60 },
-        { ingredientId: 'ing_rice', qty: 100 },
-      ],
-    },
-  ];
+  const menu = createSevenTeenMenu();
 
   const tables = [
     { id: 't1', code: 'T1', zone: 'Indoor', seats: 2, status: 'available', activeOrderId: null },
@@ -351,7 +106,7 @@ export function createSeedState() {
     { id: 'st_kit', name: 'Bora Pich', role: 'kitchen', pin: '4444', shiftStart: now - 4 * hour },
   ];
 
-  // Two active kitchen orders (1 QR self-order, 1 dine-in preparing)
+  // Two active bar orders using real 7Teen Café drinks
   const liveOrders = [
     {
       id: 'ord_live_1',
@@ -365,14 +120,14 @@ export function createSeedState() {
       paymentStatus: 'unpaid',
       createdAt: now - 4 * 60 * 1000,
       discountUsd: 0,
-      subtotal: 12.25,
+      subtotal: 4.75,
       tax: 0,
       serviceCharge: 0,
-      total: 12.25,
+      total: 4.75,
       items: [
-        { key: 'l1', itemId: 'item_amok', name: { en: 'Fish Amok (Steamed)', km: 'អាម៉ុកត្រី', zh: '传统阿莫克蒸鱼' }, qty: 1, unitPrice: 6.5, station: 'kitchen', mods: ['Medium'], note: '', done: false },
-        { key: 'l2', itemId: 'item_matcha', name: { en: 'Iced Matcha Latte', km: 'តែបៃតងម៉ាត់ឆាឡាតេ', zh: '冰宇治抹茶拿铁' }, qty: 1, unitPrice: 3.25, station: 'bar', mods: ['50%', 'Less Ice'], note: '', done: false },
-        { key: 'l3', itemId: 'item_latte', name: { en: 'Iced Khmer Coffee Latte', km: 'កាហ្វេទឹកដោះគោទឹកកក', zh: '柬式冰炼乳拿铁' }, qty: 1, unitPrice: 2.5, station: 'bar', mods: ['50%'], note: '', done: false },
+        { key: 'l1', itemId: 'st_7teen_cafe', name: { en: '7Teen Cafe', km: 'កាហ្វេ 7Teen', zh: '7Teen 招牌咖啡' }, qty: 1, unitPrice: 1.5, station: 'bar', mods: ['50%', 'Less Ice'], note: '', done: false },
+        { key: 'l2', itemId: 'st_matcha_latte', name: { en: 'Matcha Latte', km: 'ម៉ាត់ឆាឡាតេ', zh: '抹茶拿铁' }, qty: 1, unitPrice: 1.75, station: 'bar', mods: ['50%', 'Less Ice'], note: '', done: false },
+        { key: 'l3', itemId: 'st_honey_lemon_tea', name: { en: 'Honey Lemon Tea', km: 'តែក្រូចឆ្មារទឹកឃ្មុំ', zh: '蜂蜜柠檬茶' }, qty: 1, unitPrice: 1.5, station: 'bar', mods: ['70%'], note: '', done: false },
       ],
     },
     {
@@ -387,27 +142,26 @@ export function createSeedState() {
       paymentStatus: 'unpaid',
       createdAt: now - 11 * 60 * 1000,
       discountUsd: 0,
-      subtotal: 15.0,
+      subtotal: 6.25,
       tax: 0,
       serviceCharge: 0,
-      total: 15.0,
+      total: 6.25,
       items: [
-        { key: 'l4', itemId: 'item_loklak', name: { en: 'Beef Lok Lak', km: 'ឡុកឡាក់សាច់គោ', zh: '柬式黑椒牛肉饭' }, qty: 1, unitPrice: 6.75, station: 'kitchen', mods: ['+ Fried Egg'], note: '', done: true },
-        { key: 'l5', itemId: 'item_rolls', name: { en: 'Crispy Spring Rolls (4 pcs)', km: 'ចៃយ៉បំពង (៤ ដុំ)', zh: '脆皮春卷 (4件)' }, qty: 1, unitPrice: 3.5, station: 'kitchen', mods: [], note: '', done: false },
-        { key: 'l6', itemId: 'item_passion', name: { en: 'Passion Fruit Soda', km: 'សូដាផ្លែផាសិន', zh: '百香果气泡苏打' }, qty: 1, unitPrice: 2.5, station: 'bar', mods: ['50%'], note: '', done: true },
-        { key: 'l7', itemId: 'item_americano', name: { en: 'Iced Americano', km: 'អាមេរិកាណូទឹកកក', zh: '冰美式咖啡' }, qty: 1, unitPrice: 2.0, station: 'bar', mods: ['0%'], note: '', done: false },
+        { key: 'l4', itemId: 'st_strawberry_cloud_latte', name: { en: 'Strawberry Cloud Latte', km: 'ស្ត្របឺរីក្លោដឡាតេ', zh: '草莓云朵拿铁' }, qty: 1, unitPrice: 1.75, station: 'bar', mods: ['50%'], note: '', done: true },
+        { key: 'l5', itemId: 'st_ice_latte', name: { en: 'Ice Latte', km: 'ឡាតេទឹកកក', zh: '冰拿铁' }, qty: 2, unitPrice: 1.5, station: 'bar', mods: ['50%'], note: '', done: false },
+        { key: 'l6', itemId: 'st_cafe_oren', name: { en: 'Cafe Oren', km: 'កាហ្វេទឹកក្រូច', zh: '冰橙美式' }, qty: 1, unitPrice: 1.5, station: 'bar', mods: ['0%'], note: '', done: false },
       ],
     },
   ];
 
-  // Historical completed orders across past 7 days so analytics charts feel realistic immediately
+  // Historical completed orders across past 7 days using real 7Teen Café drinks
   const sampleCombos = [
-    { method: 'khqr', items: [['item_latte', 2], ['item_croissant', 1]] },
-    { method: 'cash', items: [['item_amok', 1], ['item_passion', 2]] },
-    { method: 'aba', items: [['item_loklak', 1], ['item_matcha', 1], ['item_rolls', 1]] },
-    { method: 'card', items: [['item_noodles', 2], ['item_lemontea', 2]] },
-    { method: 'khqr', items: [['item_friedrice', 1], ['item_latte', 1], ['item_mango', 1]] },
-    { method: 'cash', items: [['item_americano', 2], ['item_wings', 1]] },
+    { method: 'khqr', items: [['st_7teen_cafe', 2], ['st_matcha_latte', 1]] },
+    { method: 'cash', items: [['st_ice_latte', 2], ['st_red_milk_tea', 1]] },
+    { method: 'aba', items: [['st_strawberry_cloud_latte', 1], ['st_pure_coconut_matcha', 1], ['st_ice_americano', 1]] },
+    { method: 'card', items: [['st_honey_lemon_tea', 2], ['st_passion_tea', 2]] },
+    { method: 'khqr', items: [['st_egg_coffee_cream', 1], ['st_salted_coffee_cream', 1], ['st_soda_yuzu', 1]] },
+    { method: 'cash', items: [['st_green_milk_tea', 2], ['st_strawberry_soda_pop', 1]] },
   ];
 
   const menuMap = Object.fromEntries(menu.map((m) => [m.id, m]));
@@ -465,9 +219,9 @@ export function createSeedState() {
   }
 
   const stockLogs = [
-    { id: 'sl_1', ts: now - 3 * hour, ingredientId: 'ing_coffee', delta: 1000, reason: 'PO #204 Restock', by: 'Rathana Lim' },
-    { id: 'sl_2', ts: now - 2 * hour, ingredientId: 'ing_fish', delta: 1500, reason: 'Morning Market Delivery', by: 'Rathana Lim' },
-    { id: 'sl_3', ts: now - 30 * 60 * 1000, ingredientId: 'ing_beef', delta: -320, reason: 'Order #1038 Recipe Deduction', by: 'System' },
+    { id: 'sl_1', ts: now - 3 * hour, ingredientId: 'ing_coffee', delta: 1000, reason: 'PO #204 Coffee Beans Restock', by: 'Rathana Lim' },
+    { id: 'sl_2', ts: now - 2 * hour, ingredientId: 'ing_milk', delta: 2400, reason: 'Morning Dairy Delivery', by: 'Rathana Lim' },
+    { id: 'sl_3', ts: now - 30 * 60 * 1000, ingredientId: 'ing_matcha', delta: -24, reason: 'Order #1038 Recipe Deduction', by: 'System' },
   ];
 
   return {

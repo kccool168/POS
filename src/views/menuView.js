@@ -20,7 +20,10 @@ export function renderMenuView(container) {
           <h1>${t('menuTitle')}</h1>
           <p>${t('menuSubtitle')}</p>
         </div>
-        <button type="button" class="btn btn-primary" id="btn-add-menu">${icon('plus', 16)} ${t('addItem')}</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-secondary" id="btn-load-7teen-menu">${icon('download', 15)} Load 7Teen Café Menu (28)</button>
+          <button type="button" class="btn btn-primary" id="btn-add-menu">${icon('plus', 16)} ${t('addItem')}</button>
+        </div>
       </div>
 
       <div class="table-wrap">
@@ -38,7 +41,7 @@ export function renderMenuView(container) {
           <tbody>
             ${state.menu
               .map((item) => {
-                const cat = catMap[item.categoryId] || { icon: 'bowl', tone: 'tone-mains', name: { en: '' } };
+                const cat = catMap[item.categoryId] || { icon: 'cup', tone: 'tone-coffee', name: { en: '' } };
                 const recipeSummary = (item.recipe || [])
                   .map((r) => `${ingMap[r.ingredientId]?.name?.en?.split(' ')[0] || r.ingredientId} (${r.qty})`)
                   .join(', ');
@@ -77,6 +80,27 @@ export function renderMenuView(container) {
       </div>
     </div>
   `;
+
+  container.querySelector('#btn-load-7teen-menu')?.addEventListener('click', async () => {
+    if (
+      !confirm(
+        'Load the official 7Teen Café menu (28 drinks across Coffee, Matcha, and Tea & Refreshment with real cup photos)?\n\nThis replaces the current menu list and syncs to Cloud Live. Your orders, staff, attendance, and settings stay untouched.'
+      )
+    ) {
+      return;
+    }
+    const btn = container.querySelector('#btn-load-7teen-menu');
+    if (btn) btn.disabled = true;
+    const res = await store.loadSevenTeenOfficialMenu();
+    if (btn) btn.disabled = false;
+    if (res.cloud && !res.cloud.ok) {
+      showToast(`Loaded 28 7Teen Café drinks locally (Cloud sync warning: ${res.cloud.error})`, 'warning');
+    } else if (res.cloud?.ok) {
+      showToast('7Teen Café official menu (28 drinks) loaded & synced to Cloud Live!', 'success');
+    } else {
+      showToast('7Teen Café official menu (28 drinks) loaded!', 'success');
+    }
+  });
 
   container.querySelector('#btn-add-menu')?.addEventListener('click', () => openMenuItemModal(null));
   container.querySelectorAll('[data-edit-item]').forEach((btn) => {

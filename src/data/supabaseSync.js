@@ -549,6 +549,31 @@ class SupabaseSyncEngine {
     if (error) console.warn('[7TeenPOS Sync] delete menu error:', error.message);
   }
 
+  async replaceFullMenu(menuItems = []) {
+    if (!this.client) return { ok: false, error: 'Not connected to Cloud' };
+    try {
+      const keepIds = new Set(menuItems.map((m) => m.id));
+      const existing = await this.client.from('pos_menu').select('id');
+      if (existing.error) throw new Error(existing.error.message);
+      const staleIds = (existing.data || []).map((r) => r.id).filter((id) => !keepIds.has(id));
+      if (staleIds.length > 0) {
+        const del = await this.client.from('pos_menu').delete().in('id', staleIds);
+        if (del.error) throw new Error(del.error.message);
+      }
+      if (menuItems.length > 0) {
+        const up = await this.client
+          .from('pos_menu')
+          .upsert(menuItems.map((m, idx) => menuToRow(m, idx)));
+        if (up.error) throw new Error(up.error.message);
+      }
+      this.lastSyncAt = Date.now();
+      this.handlers?.onStatusChange?.(this.getInfo());
+      return { ok: true, count: menuItems.length, removed: staleIds.length };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Menu sync failed' };
+    }
+  }
+
   async syncSettings(settings) {
     if (!this.client) return;
     const { error } = await this.client.from('pos_settings').upsert({

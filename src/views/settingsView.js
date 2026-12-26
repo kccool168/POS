@@ -653,9 +653,16 @@ export function renderSettingsView(container) {
               : ''
           }
 
-          <div style="margin-top:auto;padding-top:18px;display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--border-subtle)">
-            <span class="text-xs muted">Offline cache stays in browser even when Cloud Live is on.</span>
-            <button type="button" class="btn btn-danger-soft btn-sm" id="btn-reset-demo">${icon('refresh', 14)} ${t('resetDemo')}</button>
+          <div style="margin-top:auto;padding-top:18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--border-subtle)">
+            <span class="text-xs muted">Go Live resets sales reports, orders &amp; test shifts while keeping your menu, staff &amp; settings.</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${
+                store.isOwner()
+                  ? `<button type="button" class="btn btn-danger-soft btn-sm" id="btn-clear-prod-data">${icon('trash', 14)} Clear Reports (Go Live)</button>`
+                  : ''
+              }
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-demo">${icon('refresh', 14)} ${t('resetDemo')}</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1110,10 +1117,28 @@ export function renderSettingsView(container) {
     showToast(t('savedToast'), 'success');
   });
 
+  container.querySelector('#btn-clear-prod-data')?.addEventListener('click', async () => {
+    const typed = prompt(
+      'CLEAR ALL TEST ORDERS & REPORT DATA FOR PRODUCTION?\n\nThis wipes all orders, sales reports, Z-reports, attendance logs, stock logs, and resets tables to Available (locally + Cloud Live).\n\nYour 28-drink 7Teen Café menu, staff, PINs, ABA/KHQR, Telegram, and Guard rules stay untouched.\n\nType CLEAR to confirm:'
+    );
+    if (String(typed || '').trim().toUpperCase() !== 'CLEAR') return;
+    const btn = container.querySelector('#btn-clear-prod-data');
+    if (btn) btn.disabled = true;
+    const res = await store.clearProductionData();
+    if (btn) btn.disabled = false;
+    if (res.cloud && !res.cloud.ok) {
+      showToast(`Cleared local reports (Cloud warning: ${res.cloud.error})`, 'warning');
+    } else if (res.cloud?.ok) {
+      showToast('All test orders & reports cleared locally and in Cloud Live! Ready for production.', 'success');
+    } else {
+      showToast('All test orders & reports cleared! Ready for production.', 'success');
+    }
+  });
+
   container.querySelector('#btn-reset-demo')?.addEventListener('click', () => {
     if (confirm(t('resetConfirm'))) {
       store.resetDemo();
-      showToast('Demo data restored', 'success');
+      showToast('Clean 7Teen Café default state restored', 'success');
     }
   });
 }

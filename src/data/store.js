@@ -170,7 +170,7 @@ class PosStore {
     const maxNo = this.state.orders.reduce((max, o) => {
       const n = parseInt(o.orderNo, 10);
       return Number.isFinite(n) && n > max ? n : max;
-    }, 1042);
+    }, 1000);
     if (maxNo + 1 > this.state.nextOrderSeq) {
       this.state.nextOrderSeq = maxNo + 1;
     }
@@ -809,6 +809,35 @@ class PosStore {
       cloud = await cloudSync.replaceFullMenu(nextMenu);
     }
     return { ok: true, count: nextMenu.length, cloud };
+  }
+
+  async clearProductionData() {
+    this.state.orders = [];
+    this.state.heldOrders = [];
+    this.state.stockLogs = [];
+    this.state.activeShift = null;
+    this.state.shiftHistory = [];
+    this.state.attendance = [];
+    this.state.loyaltyMembers = [];
+    this.state.nextOrderSeq = 1001;
+    this.state.tables = (this.state.tables || []).map((tb) => ({
+      ...tb,
+      status: 'available',
+      activeOrderId: null,
+    }));
+    this.ui.cart = [];
+    this.ui.discountPct = 0;
+    this.ui.memberPhone = '';
+    this.ui.loyaltyRedeem = false;
+    this.ui.selectedTableCode = null;
+    this.syncStaffMetaToCloud();
+    this.emit();
+    this.broadcastCustomerDisplay({ checkoutActive: false, checkoutMethod: null });
+    let cloud = null;
+    if (cloudSync.isConnected()) {
+      cloud = await cloudSync.clearTransactionalData(this.state.tables);
+    }
+    return { ok: true, cloud };
   }
 
   // Owner Staff Management CRUD

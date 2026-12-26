@@ -113,7 +113,14 @@ export function renderAnalyticsView(container) {
           <h1>${t('reportsTitle')}</h1>
           <p>${t('reportsSubtitle')}</p>
         </div>
-        <button type="button" class="btn btn-secondary" id="btn-export-csv">${icon('download', 16)} ${t('exportCsv')}</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${
+            store.isOwner()
+              ? `<button type="button" class="btn btn-danger-soft" id="btn-clear-reports">${icon('trash', 15)} Clear Report Data (Go Live)</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-secondary" id="btn-export-csv">${icon('download', 16)} ${t('exportCsv')}</button>
+        </div>
       </div>
 
       <div class="kpi-grid">
@@ -214,10 +221,13 @@ export function renderAnalyticsView(container) {
             </tr>
           </thead>
           <tbody>
-            ${state.orders
-              .slice(0, 25)
-              .map(
-                (o) => `
+            ${
+              state.orders.length === 0
+                ? `<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-muted)">No sales recorded yet — reports are clean and ready for your first customer order!</td></tr>`
+                : state.orders
+                    .slice(0, 25)
+                    .map(
+                      (o) => `
                 <tr>
                   <td class="fw-700 num">#${escapeHtml(o.orderNo)}</td>
                   <td class="text-xs muted num">${formatDateTime(o.createdAt)}</td>
@@ -251,13 +261,32 @@ export function renderAnalyticsView(container) {
                   </td>
                 </tr>
               `
-              )
-              .join('')}
+                    )
+                    .join('')
+            }
           </tbody>
         </table>
       </div>
     </div>
   `;
+
+  container.querySelector('#btn-clear-reports')?.addEventListener('click', async () => {
+    const typed = prompt(
+      'CLEAR ALL TEST ORDERS & REPORT DATA FOR PRODUCTION?\n\nThis wipes all orders, sales reports, Z-reports, attendance logs, stock logs, and resets tables to Available (locally + Cloud Live).\n\nYour 28-drink 7Teen Café menu, staff, PINs, ABA/KHQR, Telegram, and Guard rules stay untouched.\n\nType CLEAR to confirm:'
+    );
+    if (String(typed || '').trim().toUpperCase() !== 'CLEAR') return;
+    const btn = container.querySelector('#btn-clear-reports');
+    if (btn) btn.disabled = true;
+    const res = await store.clearProductionData();
+    if (btn) btn.disabled = false;
+    if (res.cloud && !res.cloud.ok) {
+      showToast(`Cleared local reports (Cloud warning: ${res.cloud.error})`, 'warning');
+    } else if (res.cloud?.ok) {
+      showToast('All test orders & reports cleared locally and in Cloud Live! Ready for production.', 'success');
+    } else {
+      showToast('All test orders & reports cleared! Ready for production.', 'success');
+    }
+  });
 
   container.querySelector('#btn-export-csv')?.addEventListener('click', () => {
     const rows = [

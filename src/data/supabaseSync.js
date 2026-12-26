@@ -574,6 +574,27 @@ class SupabaseSyncEngine {
     }
   }
 
+  async clearTransactionalData(cleanTables = []) {
+    if (!this.client) return { ok: false, error: 'Not connected to Cloud' };
+    try {
+      const ops = [
+        this.client.from('pos_orders').delete().neq('id', '__never__'),
+        this.client.from('pos_stock_logs').delete().neq('id', '__never__'),
+      ];
+      if (cleanTables.length > 0) {
+        ops.push(this.client.from('pos_tables').upsert(cleanTables.map(tableToRow)));
+      }
+      const results = await Promise.all(ops);
+      const failed = results.find((r) => r.error);
+      if (failed) throw new Error(failed.error.message);
+      this.lastSyncAt = Date.now();
+      this.handlers?.onStatusChange?.(this.getInfo());
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Cloud report clear failed' };
+    }
+  }
+
   async syncSettings(settings) {
     if (!this.client) return;
     const { error } = await this.client.from('pos_settings').upsert({

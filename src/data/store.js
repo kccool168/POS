@@ -11,6 +11,7 @@ import {
 } from '../utils/telegram.js';
 import { createDefaultFeatures, isFeatureEnabled, PLAN_PRESETS } from './entitlements.js';
 import { normalizeAttendanceGuard } from '../utils/attendanceGuard.js';
+import { createSevenTeenMenu, SEVEN_TEEN_CATEGORIES } from './sevenTeenMenu.js';
 
 const STORAGE_KEY = '7teenpos_state_v1';
 export const DISPLAY_LIVE_KEY = '7teenpos_display_live_v1';
@@ -82,6 +83,9 @@ class PosStore {
     }
     if (Array.isArray(settingsObj.loyaltyMembers)) {
       this.state.loyaltyMembers = settingsObj.loyaltyMembers;
+    }
+    if (Array.isArray(settingsObj.menuCategories) && settingsObj.menuCategories.length > 0) {
+      this.state.categories = settingsObj.menuCategories;
     }
   }
 
@@ -786,8 +790,25 @@ class PosStore {
       activeShift: this.state.activeShift || null,
       shiftHistory: (this.state.shiftHistory || []).slice(0, 60),
       loyaltyMembers: (this.state.loyaltyMembers || []).slice(0, 500),
+      menuCategories: this.state.categories || SEVEN_TEEN_CATEGORIES,
     };
     cloudSync.syncSettings(this.state.settings);
+  }
+
+  async loadSevenTeenOfficialMenu() {
+    const nextCategories = SEVEN_TEEN_CATEGORIES.map((c) => ({ ...c, name: { ...c.name } }));
+    const nextMenu = createSevenTeenMenu();
+    this.state.categories = nextCategories;
+    this.state.menu = nextMenu;
+    this.ui.selectedCategory = 'all';
+    this.ui.searchQuery = '';
+    this.syncStaffMetaToCloud();
+    this.emit();
+    let cloud = null;
+    if (cloudSync.isConnected()) {
+      cloud = await cloudSync.replaceFullMenu(nextMenu);
+    }
+    return { ok: true, count: nextMenu.length, cloud };
   }
 
   // Owner Staff Management CRUD
